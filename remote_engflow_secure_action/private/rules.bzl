@@ -60,23 +60,24 @@ unset CRED
 
 : > "$MANIFEST"
 
-while [ "$#" -ge 2 ]; do
-    LOCAL_PATH="$1"
-    ACTION_PATH="$2"
-    shift 2
+while [ "$#" -ge 3 ]; do
+    KIND="$1"
+    LOCAL_PATH="$2"
+    ACTION_PATH="$3"
+    shift 3
 
     if [ -n "$INSTANCE" ]; then
-        LINE="$("$TOOL" write --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" "$LOCAL_PATH")"
+        LINE="$("$TOOL" write --kind="$KIND" --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" "$LOCAL_PATH")"
     else
-        LINE="$("$TOOL" write --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" "$LOCAL_PATH")"
+        LINE="$("$TOOL" write --kind="$KIND" --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" "$LOCAL_PATH")"
     fi
 
-    DIGEST="$(printf '%s\\n' "$LINE" | cut -f1)"
+    VALUE="$(printf '%s\\n' "$LINE" | cut -f1)"
     ANNOTATION="$(printf '%s\\n' "$LINE" | cut -f3- -s)"
     if [ -n "$ANNOTATION" ]; then
-        printf '%s\\t%s\\t%s\\n' "$DIGEST" "$ACTION_PATH" "$ANNOTATION" >> "$MANIFEST"
+        printf '%s\\t%s\\t%s\\n' "$VALUE" "$ACTION_PATH" "$ANNOTATION" >> "$MANIFEST"
     else
-        printf '%s\\t%s\\n' "$DIGEST" "$ACTION_PATH" >> "$MANIFEST"
+        printf '%s\\t%s\\n' "$VALUE" "$ACTION_PATH" >> "$MANIFEST"
     fi
 done
 """
@@ -148,6 +149,9 @@ while IFS="$(printf '\\t')" read -r DIGEST ACTION_PATH ANNOTATION; do
         *"# executable"*)
             emit_arg "--input-exec-file-digest=$ACTION_PATH=$DIGEST"
             ;;
+        *"# symlink"*)
+            emit_arg "--input-symlink=$ACTION_PATH=$DIGEST"
+            ;;
         *)
             emit_arg "--input-file-digest=$ACTION_PATH=$DIGEST"
             ;;
@@ -190,11 +194,13 @@ while [ "$#" -ge 3 ]; do
     LOCAL_PATH="$3"
     shift 3
 
-    DIGEST="$(awk -F'\\t' -v p="$ACTION_PATH" '$2 == p { print $1; exit }' "$MANIFEST")"
-    if [ -z "$DIGEST" ]; then
+    ENTRY="$(awk -F'\\t' -v p="$ACTION_PATH" '$2 == p { print $1 "\\t" $3; exit }' "$MANIFEST")"
+    if [ -z "$ENTRY" ]; then
         echo "error: output path '$ACTION_PATH' not found in digest manifest '$MANIFEST'" >&2
         exit 1
     fi
+    DIGEST="$(printf '%s\\n' "$ENTRY" | cut -f1)"
+    ANNOTATION="$(printf '%s\\n' "$ENTRY" | cut -f2- -s)"
 
     if [ "$KIND" = "dir" ]; then
         if [ -n "$INSTANCE" ]; then
@@ -203,11 +209,19 @@ while [ "$#" -ge 3 ]; do
             "$TOOL" read --tree --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
         fi
     else
-        if [ -n "$INSTANCE" ]; then
-            "$TOOL" read --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
-        else
-            "$TOOL" read --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
-        fi
+        case "$ANNOTATION" in
+            *"# symlink"*)
+                mkdir -p "$(dirname "$LOCAL_PATH")"
+                ln -sfn "$DIGEST" "$LOCAL_PATH"
+                ;;
+            *)
+                if [ -n "$INSTANCE" ]; then
+                    "$TOOL" read --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
+                else
+                    "$TOOL" read --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
+                fi
+                ;;
+        esac
     fi
 done
 """
@@ -231,6 +245,17 @@ def _engflow_upload_inputs_impl(ctx):
             return
         seen_action_paths[action_path] = True
         input_files.append(f)
+
+        # Inside Bazel's sandbox every input is a symlink, so pass the
+        # true entry kind explicitly: dereference sandbox symlinks for
+        # regular files/directories, and preserve real symlinks.
+        if f.is_symlink:
+            kind = "symlink"
+        elif f.is_directory:
+            kind = "dir"
+        else:
+            kind = "file"
+        args.add(kind)
         args.add(f.path)
         args.add(action_path)
 

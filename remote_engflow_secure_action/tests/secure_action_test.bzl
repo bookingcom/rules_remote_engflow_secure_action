@@ -36,6 +36,11 @@ def _upload_inputs_test_impl(ctx):
         "grpcs://engflow.example.com:443" in action.argv,
         "Expected cluster_url in upload action argv: %r" % (action.argv,),
     )
+    asserts.true(
+        env,
+        "file" in action.argv and "symlink" in action.argv,
+        "Expected explicit entry kinds ('file', 'symlink') in upload action argv: %r" % (action.argv,),
+    )
     return analysistest.end(env)
 
 _EXTRA_TOOLCHAIN = {
@@ -162,7 +167,7 @@ def secure_action_test_suite(name):
     remote_engflow_secure_action(
         name = "sample_action",
         tool = ":sample_tool",
-        srcs = ["mock_input.txt"],
+        srcs = ["mock_input.txt", ":sample_symlink"],
         outs = ["result.txt"],
         out_dirs = ["result_dir"],
         args = ["--flag"],

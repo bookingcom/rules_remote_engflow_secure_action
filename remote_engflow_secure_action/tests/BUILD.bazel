@@ -1,5 +1,5 @@
 load("//remote_engflow_secure_action:toolchain.bzl", "remote_engflow_secure_action_toolchain")
-load(":mock_binary.bzl", "mock_binary")
+load(":mock_binary.bzl", "mock_binary", "mock_symlink")
 load(":secure_action_test.bzl", "secure_action_test_suite")
 load(":versions_test.bzl", "versions_test_suite")
 
@@ -23,6 +23,11 @@ mock_binary(
         "OSFamily": "Linux",
         "Pool": "secure-pool",
     },
+)
+
+mock_symlink(
+    name = "sample_symlink",
+    target_path = "mock_input.txt",
 )
 
 secure_action_test_suite(name = "secure_action_test")

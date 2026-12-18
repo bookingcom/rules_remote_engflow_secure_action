@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -78,6 +79,8 @@ type inputs struct {
 	// pre-digested directories (DST -> Digest); the subtree is assumed to
 	// already live in CAS, which is the whole point of --input-dir-digest.
 	dirDigests map[string]Digest
+	// symlinks (DST -> target) to materialize as REAPI SymlinkNodes.
+	symlinks map[string]string
 	// executable bit for a dst path (default false).
 	execBit map[string]bool
 }
@@ -87,8 +90,30 @@ func newInputs() *inputs {
 		files:       map[string]string{},
 		fileDigests: map[string]Digest{},
 		dirDigests:  map[string]Digest{},
+		symlinks:    map[string]string{},
 		execBit:     map[string]bool{},
 	}
+}
+
+func (in *inputs) addSymlink(dst, target string) error {
+	dst = cleanActionPath(dst)
+	if dst == "" {
+		return fmt.Errorf("empty --input-symlink dst")
+	}
+	if _, ok := in.symlinks[dst]; ok {
+		return fmt.Errorf("duplicate --input-symlink dst %q", dst)
+	}
+	if _, ok := in.files[dst]; ok {
+		return fmt.Errorf("--input-symlink dst %q also set via --input", dst)
+	}
+	if _, ok := in.fileDigests[dst]; ok {
+		return fmt.Errorf("--input-symlink dst %q also set via --input-file-digest", dst)
+	}
+	if _, ok := in.dirDigests[dst]; ok {
+		return fmt.Errorf("--input-symlink dst %q also set via --input-dir-digest", dst)
+	}
+	in.symlinks[dst] = target
+	return nil
 }
 
 func (in *inputs) addFile(src, dst string, executable bool) error {
@@ -142,13 +167,6 @@ func (in *inputs) expandDir(local, actionPrefix string) error {
 		if d.IsDir() {
 			return nil
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("--input: %s is not a regular file (mode %v); symlinks and devices are not supported", p, info.Mode())
-		}
 		rel, err := filepath.Rel(local, p)
 		if err != nil {
 			return err
@@ -157,6 +175,20 @@ func (in *inputs) expandDir(local, actionPrefix string) error {
 		dst := rel
 		if actionPrefix != "" {
 			dst = actionPrefix + "/" + rel
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			target, err := os.Readlink(p)
+			if err != nil {
+				return fmt.Errorf("readlink %s: %w", p, err)
+			}
+			return in.addSymlink(dst, target)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("--input: %s is not a regular file or symlink (mode %v)", p, info.Mode())
 		}
 		return in.addFile(p, dst, info.Mode()&0o111 != 0)
 	})
@@ -184,19 +216,29 @@ func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
 		return Digest{}, err
 	}
 
+	type entryKind int
+	const (
+		kindFile entryKind = iota
+		kindDir
+		kindSymlink
+	)
 	type entry struct {
 		dst        string
-		isFile     bool
+		kind       entryKind
 		fileD      Digest
 		dirD       Digest
+		linkTarget string
 		executable bool
 	}
-	all := make([]entry, 0, len(in.fileDigests)+len(in.dirDigests))
+	all := make([]entry, 0, len(in.fileDigests)+len(in.dirDigests)+len(in.symlinks))
 	for dst, d := range in.fileDigests {
-		all = append(all, entry{dst: dst, isFile: true, fileD: d, executable: in.execBit[dst]})
+		all = append(all, entry{dst: dst, kind: kindFile, fileD: d, executable: in.execBit[dst]})
 	}
 	for dst, d := range in.dirDigests {
-		all = append(all, entry{dst: dst, isFile: false, dirD: d})
+		all = append(all, entry{dst: dst, kind: kindDir, dirD: d})
+	}
+	for dst, target := range in.symlinks {
+		all = append(all, entry{dst: dst, kind: kindSymlink, linkTarget: target})
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].dst < all[j].dst })
 	for i := 1; i < len(all); i++ {
@@ -211,10 +253,15 @@ func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
 	type dirNode struct {
 		files     map[string]*repb.FileNode
 		subs      map[string]*dirNode
+		symlinks  map[string]*repb.SymlinkNode
 		dirDigest *Digest
 	}
 	newDir := func() *dirNode {
-		return &dirNode{files: map[string]*repb.FileNode{}, subs: map[string]*dirNode{}}
+		return &dirNode{
+			files:    map[string]*repb.FileNode{},
+			subs:     map[string]*dirNode{},
+			symlinks: map[string]*repb.SymlinkNode{},
+		}
 	}
 	root := newDir()
 
@@ -244,25 +291,43 @@ func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
 			return Digest{}, err
 		}
 		leaf := components[len(components)-1]
-		if e.isFile {
+		switch e.kind {
+		case kindFile:
 			if _, clash := parent.subs[leaf]; clash {
 				return Digest{}, fmt.Errorf("input dst %q collides with a directory entry", e.dst)
+			}
+			if _, clash := parent.symlinks[leaf]; clash {
+				return Digest{}, fmt.Errorf("input dst %q collides with a symlink entry", e.dst)
 			}
 			parent.files[leaf] = &repb.FileNode{
 				Name:         leaf,
 				Digest:       e.fileD.toProto(),
 				IsExecutable: e.executable,
 			}
-		} else {
+		case kindDir:
 			if _, clash := parent.files[leaf]; clash {
 				return Digest{}, fmt.Errorf("input dst %q collides with a file entry", e.dst)
 			}
+			if _, clash := parent.symlinks[leaf]; clash {
+				return Digest{}, fmt.Errorf("input dst %q collides with a symlink entry", e.dst)
+			}
 			sub, ok := parent.subs[leaf]
-			if ok && (len(sub.files) > 0 || len(sub.subs) > 0) {
+			if ok && (len(sub.files) > 0 || len(sub.subs) > 0 || len(sub.symlinks) > 0) {
 				return Digest{}, fmt.Errorf("--input-dir-digest dst %q also has children materialized via other flags", e.dst)
 			}
 			d := Digest{Hash: e.dirD.Hash, Size: e.dirD.Size}
 			parent.subs[leaf] = &dirNode{dirDigest: &d}
+		case kindSymlink:
+			if _, clash := parent.files[leaf]; clash {
+				return Digest{}, fmt.Errorf("input dst %q collides with a file entry", e.dst)
+			}
+			if _, clash := parent.subs[leaf]; clash {
+				return Digest{}, fmt.Errorf("input dst %q collides with a directory entry", e.dst)
+			}
+			parent.symlinks[leaf] = &repb.SymlinkNode{
+				Name:   leaf,
+				Target: e.linkTarget,
+			}
 		}
 	}
 
@@ -297,6 +362,14 @@ func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
 				Name:   n,
 				Digest: childD.toProto(),
 			})
+		}
+		linkNames := make([]string, 0, len(d.symlinks))
+		for n := range d.symlinks {
+			linkNames = append(linkNames, n)
+		}
+		sort.Strings(linkNames)
+		for _, n := range linkNames {
+			dir.Symlinks = append(dir.Symlinks, d.symlinks[n])
 		}
 		return c.uploadMessage(ctx, dir)
 	}

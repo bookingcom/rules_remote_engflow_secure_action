@@ -1,9 +1,27 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+
+string_flag(
+    name = "user_secrets_file",
+    build_setting_default = "~/.rules_remote_engflow_secure_action.json",
+    visibility = ["//visibility:public"],
+)
+
+string_flag(
+    name = "auth_config_file",
+    build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
 
 bzl_library(
     name = "defs",
     srcs = ["defs.bzl"],
     visibility = ["//visibility:public"],
+    deps = [
+        "//remote_engflow_secure_action/private:aspect",
+        "//remote_engflow_secure_action/private:providers",
+        "//remote_engflow_secure_action/private:rules",
+    ],
 )
 
 bzl_library(

@@ -1,3 +1,33 @@
+load("//remote_engflow_secure_action:toolchain.bzl", "remote_engflow_secure_action_toolchain")
+load(":mock_binary.bzl", "mock_binary", "mock_symlink")
+load(":secure_action_test.bzl", "secure_action_test_suite")
 load(":versions_test.bzl", "versions_test_suite")
 
 versions_test_suite(name = "versions_test")
+
+remote_engflow_secure_action_toolchain(
+    name = "mock_toolchain_impl",
+    tool = "mock_tool.sh",
+)
+
+toolchain(
+    name = "mock_toolchain",
+    toolchain = ":mock_toolchain_impl",
+    toolchain_type = "//remote_engflow_secure_action/toolchain:type",
+)
+
+mock_binary(
+    name = "sample_tool",
+    src = "mock_tool.sh",
+    exec_properties = {
+        "OSFamily": "Linux",
+        "Pool": "secure-pool",
+    },
+)
+
+mock_symlink(
+    name = "sample_symlink",
+    target_path = "mock_input.txt",
+)
+
+secure_action_test_suite(name = "secure_action_test")

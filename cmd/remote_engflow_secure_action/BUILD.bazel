@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_binary", "go_cross_binary", "go_library")
+load("@rules_go//go:def.bzl", "go_binary", "go_cross_binary", "go_library", "go_test")
 
 # Managed by `bazel run //:gazelle`. Keep attributes alphabetized and the
 # deps list minimal so gazelle rewrites stay predictable.
@@ -62,4 +62,23 @@ filegroup(
     name = "release_binaries",
     srcs = [":remote_engflow_secure_action_{}".format(p) for p in _CROSS_PLATFORMS.keys()],
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "remote_engflow_secure_action_test",
+    srcs = ["simulation_test.go"],
+    embed = [":remote_engflow_secure_action_lib"],
+    deps = [
+        "//third_party/engflow/secret/v1:secret_v1_go_proto",
+        "@com_github_bazelbuild_remote_apis//build/bazel/remote/execution/v2:execution",
+        "@com_google_cloud_go_longrunning//autogen/longrunningpb",
+        "@org_golang_google_genproto_googleapis_bytestream//:bytestream",
+        "@org_golang_google_genproto_googleapis_rpc//status",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/anypb",
+    ],
 )

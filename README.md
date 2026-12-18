@@ -1,5 +1,12 @@
 # Bazel rules for remote_engflow_secure_action
 
+## Documentation
+
+- [Architecture and Execution Flow](docs/architecture.md) — covers the 3-rule
+  chain (`engflow_upload_inputs`, `engflow_run_with_user_secrets`,
+  `engflow_download_outputs`), the `remote_engflow_secure_action` macro, build
+  flags, JSON schemas, and testing strategy.
+
 ## Installation
 
 From the release you wish to use:

@@ -1,0 +1,16 @@
+load("@aspect_rules_py//py:defs.bzl", "py_binary")
+load("@pre_commit_deps//:requirements.bzl", "requirement")
+
+# Thin wrapper around pre-commit's console-script entry point. We use a
+# tiny shim rather than `py_console_script_binary` so the rule is the
+# aspect_rules_py py_binary the repo standardizes on (mentioned in
+# CONTRIBUTING.md as the way to format Starlark via pre-commit hooks).
+py_binary(
+    name = "pre-commit",
+    srcs = ["pre_commit_main.py"],
+    main = "pre_commit_main.py",
+    visibility = ["//visibility:public"],
+    deps = [requirement("pre-commit")],
+)
+
+exports_files(["requirements.txt"])

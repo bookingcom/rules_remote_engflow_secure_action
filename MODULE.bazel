@@ -59,6 +59,34 @@ bazel_dep(name = "protobuf", version = "37.0", dev_dependency = True)
 bazel_dep(name = "gazelle", version = "0.50.0", dev_dependency = True)
 bazel_dep(name = "bazel_lib", version = "3.0.0", dev_dependency = True)
 
+# bazel_env collects the tools contributors need — buildifier, gazelle,
+# the Go toolchain, the ruleset's own `remote_engflow_secure_action` binary
+# built from source — into one `./bazel-out/bazel_env/bin` directory that
+# direnv can prepend to PATH. See //:bazel_env.
+bazel_dep(name = "bazel_env.bzl", version = "0.11.1", dev_dependency = True)
+bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2", dev_dependency = True)
+
+# Python toolchain + aspect_rules_py, used only for the `pre-commit`
+# py_binary exposed via bazel_env. Everything else in this ruleset is
+# Go/Starlark — Python is here purely so contributors can run
+# `pre-commit install` without a system Python install.
+bazel_dep(name = "rules_python", version = "2.5.2", dev_dependency = True)
+bazel_dep(name = "aspect_rules_py", version = "1.13.0", dev_dependency = True)
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
+python.toolchain(
+    is_default = True,
+    python_version = "3.14",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip", dev_dependency = True)
+pip.parse(
+    hub_name = "pre_commit_deps",
+    python_version = "3.14",
+    requirements_lock = "//tools/pre_commit:requirements.txt",
+)
+use_repo(pip, "pre_commit_deps")
+
 # rules_license is pulled in as a dev dep for the generated
 # package_info() rule that remote-apis' regenerated root BUILD.bazel
 # emits (via its `module_metadata` stanza).

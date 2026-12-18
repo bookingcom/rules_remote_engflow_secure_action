@@ -17,8 +17,11 @@ aspect_gazelle(
     name = "gazelle",
     languages = [
         "go",
+        "orion",
         "proto",
+        "python",
         "starlark",
+        "visibility_extension",
     ],
     repo_config = "@bazel_gazelle_go_repository_config//:WORKSPACE",
     visibility = ["//visibility:public"],

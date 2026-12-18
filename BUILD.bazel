@@ -1,3 +1,4 @@
+load("@bazel_env.bzl", "bazel_env")
 load("@package_metadata//licenses/rules:license.bzl", "license")
 load("@package_metadata//purl:purl.bzl", "purl")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
@@ -20,4 +21,21 @@ license(
 alias(
     name = "gazelle",
     actual = "//tools:gazelle",
+)
+
+# Developer toolbelt. `bazel run //:bazel_env` materializes symlinks under
+# ./bazel-out/bazel_env/bin so direnv can prepend that directory to PATH
+# and every contributor gets the same versions of every tool
+# CONTRIBUTING.md references — buildifier, gazelle, go, pre-commit — plus
+# the ruleset's own `remote_engflow_secure_action` binary built from
+# source.
+bazel_env(
+    name = "bazel_env",
+    tools = {
+        "buildifier": "@buildifier_prebuilt//:buildifier",
+        "gazelle": ":gazelle",
+        "go": "@rules_go//go",
+        "pre-commit": "//tools/pre_commit:pre-commit",
+        "remote_engflow_secure_action": "//cmd/remote_engflow_secure_action:remote_engflow_secure_action",
+    },
 )

@@ -34,9 +34,16 @@ jobs:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}
           repository-cache: true
+          # rules_go's go_sdk extension records the live go.dev download index
+          # as "facts" in MODULE.bazel.lock. CI can reach that API and will see
+          # a different index every time upstream ships a Go release, so we let
+          # the lockfile refresh on CI instead of failing. Developers still run
+          # with --lockfile_mode=error (set in //.bazelrc) and the facts are
+          # not security-relevant — the SHA256s for the Go SDK versions this
+          # module actually pins are verified against //MODULE.bazel.
           bazelrc: |
             ${{ matrix.folder == '.' && 'common --config=ci ' || '' }}
-            ${{ matrix.folder == '.' && !startsWith(matrix.bazel, '9.') && 'common --lockfile_mode=update' || '' }}
+            ${{ matrix.folder == '.' && 'common --lockfile_mode=update' || '' }}
       - run: bazel test //...
   pre-commit:
     runs-on: ubuntu-latest

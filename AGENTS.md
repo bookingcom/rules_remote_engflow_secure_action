@@ -11,9 +11,9 @@ ships a single prebuilt Go tool — `remote_engflow_secure_action` — via a
 toolchain. The tool is a minimal REAPI client (see
 `cmd/remote_engflow_secure_action/`) with three subcommands:
 
-- `run`   — execute a remote action on an EngFlow endpoint
+- `run` — execute a remote action on an EngFlow endpoint
 - `write` — upload a local file to the CAS
-- `read`  — download a CAS blob by digest
+- `read` — download a CAS blob by digest
 
 Downstream users consume the prebuilt binary attached to each GitHub
 release. Everything under `cmd/`, `third_party/`, `go.mod`, and `go.sum`
@@ -92,15 +92,15 @@ prepend that directory to `PATH` automatically if you `direnv allow`.
 
 ## Repo layout
 
-| Path                                        | What lives there                                      |
-| ------------------------------------------- | ----------------------------------------------------- |
-| `remote_engflow_secure_action/`             | The ruleset's public API (extensions, toolchain)      |
-| `cmd/remote_engflow_secure_action/`         | The Go tool: subcommands, REAPI client, flags         |
-| `third_party/engflow/`                      | Vendored EngFlow proto bindings (hand-written BUILDs) |
-| `third_party/patches/`                      | Patches applied to go_deps-managed external repos     |
-| `tools/`                                    | gazelle target + bazelrc preset                       |
-| `tools/pre_commit/`                         | aspect_rules_py py_binary wrapping pre-commit         |
-| `MODULE.bazel` / `MODULE.bazel.lock`        | Bzlmod graph and its committed lockfile               |
+| Path                                 | What lives there                                           |
+| ------------------------------------ | ---------------------------------------------------------- |
+| `remote_engflow_secure_action/`      | The ruleset's public API (extensions, toolchain)           |
+| `cmd/remote_engflow_secure_action/`  | The Go tool: subcommands, REAPI client, flags              |
+| `third_party/engflow/`               | Vendored EngFlow proto bindings (hand-written BUILD files) |
+| `third_party/patches/`               | Patches applied to go_deps-managed external repos          |
+| `tools/`                             | gazelle target + bazelrc preset                            |
+| `tools/pre_commit/`                  | aspect_rules_py py_binary wrapping pre-commit              |
+| `MODULE.bazel` / `MODULE.bazel.lock` | Bzlmod graph and its committed lockfile                    |
 
 ## Secrets model (don't confuse the two)
 

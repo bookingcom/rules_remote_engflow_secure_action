@@ -119,9 +119,11 @@ go_sdk.download(
 
 # Resolve Go module dependencies from go.mod / go.sum.
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps", dev_dependency = True)
+
 # Inject the dev-dep toolchain repos that remote-apis' hand-written BUILD
 # files load. go_deps-generated external repos otherwise don't see these.
 inject_repo(go_deps, "protobuf", "rules_go", "rules_proto", "rules_license")
+
 go_deps.from_file(go_mod = "//:go.mod")
 
 # remote-apis ships hand-written BUILD files that `load("@rules_proto//...")`
@@ -130,7 +132,6 @@ go_deps.from_file(go_mod = "//:go.mod")
 # regenerate the BUILD files from scratch, which produces plain
 # go_library rules with no rules_proto dependency.
 go_deps.gazelle_override(
-    path = "github.com/bazelbuild/remote-apis",
     # "clean" tells gazelle to wipe every hand-written BUILD file in the
     # module before regenerating, which is exactly what we need here —
     # remote-apis ships C++/Java/cc_grpc rules that load @grpc, @protobuf
@@ -140,6 +141,7 @@ go_deps.gazelle_override(
         "gazelle:proto disable_global",
         "gazelle:go_grpc_compiler @rules_go//proto:go_grpc_v2",
     ],
+    path = "github.com/bazelbuild/remote-apis",
 )
 use_repo(
     go_deps,

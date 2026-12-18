@@ -302,4 +302,3 @@ func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
 	}
 	return materialize(root)
 }
-

@@ -1,1 +1,9 @@
 # See https://github.com/crate-ci/typos?tab=readme-ov-file#false-positives how to ignore
+
+[files]
+# Go module files contain commit SHAs that look like typos (e.g. "afe", "ue").
+extend-exclude = ["go.mod", "go.sum"]
+
+[default.extend-identifiers]
+# Short variable name for *usageErr; typos otherwise flags it as `use`/`due`.
+ue = "ue"

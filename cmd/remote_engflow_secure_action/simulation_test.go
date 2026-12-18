@@ -227,7 +227,11 @@ func (m *mockREAPIServer) Execute(req *repb.ExecuteRequest, stream repb.Executio
 		})
 	}
 	if m.outputDirName != "" {
-		subDir := &repb.Directory{}
+		subDir := &repb.Directory{
+			Symlinks: []*repb.SymlinkNode{
+				{Name: "nested_link", Target: "nested.sh"},
+			},
+		}
 		for rel, content := range m.outputDirData {
 			fd := m.putBlob([]byte(content))
 			subDir.Files = append(subDir.Files, &repb.FileNode{
@@ -259,6 +263,10 @@ func (m *mockREAPIServer) Execute(req *repb.ExecuteRequest, stream repb.Executio
 			TreeDigest: treeDigest.toProto(),
 		})
 	}
+	ar.OutputSymlinks = append(ar.OutputSymlinks, &repb.OutputSymlink{
+		Path:   "out_link",
+		Target: "out.txt",
+	})
 
 	execResp := &repb.ExecuteResponse{Result: ar, Status: &rpcstatus.Status{Code: 0}}
 	anyResp, err := anypb.New(execResp)
@@ -331,43 +339,89 @@ func TestFullThreeStepSimulation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(inputDir, "a.txt"), []byte("dir-file"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("a.txt", filepath.Join(inputDir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a Bazel sandbox symlink pointing at a regular file:
+	// with --kind=file it must be dereferenced and uploaded as a blob.
+	sandboxFileLink := filepath.Join(tmp, "sandbox_in.txt")
+	if err := os.Symlink(inputFile, sandboxFileLink); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a true Bazel declared symlink: with --kind=symlink it must
+	// be preserved as a symlink target without dereferencing.
+	realSymPath := filepath.Join(tmp, "real_link.txt")
+	if err := os.Symlink("in.txt", realSymPath); err != nil {
+		t.Fatal(err)
+	}
 
 	// ---- Step 1: upload inputs using write ----
 	ctx := context.Background()
-	oldStdout := os.Stdout
-	rPipe, wPipe, err := os.Pipe()
+	captureWrite := func(args ...string) string {
+		t.Helper()
+		oldStdout := os.Stdout
+		rPipe, wPipe, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stdout = wPipe
+		writeErr := cmdWrite(ctx, args)
+		wPipe.Close()
+		os.Stdout = oldStdout
+		if writeErr != nil {
+			t.Fatalf("cmdWrite %v: %v", args, writeErr)
+		}
+		var out bytes.Buffer
+		_, _ = io.Copy(&out, rPipe)
+		return strings.TrimSpace(out.String())
+	}
+
+	toolLine := captureWrite(
+		"--kind=file", "--server="+addr, "--insecure",
+		"--auth-method=jwt-v0", "--auth-token-file="+tokenFile, toolPath,
+	)
+	inFileLine := captureWrite(
+		"--kind=file", "--server="+addr, "--insecure",
+		"--auth-method=jwt-v0", "--auth-token-file="+tokenFile, sandboxFileLink,
+	)
+	inDirLine := captureWrite(
+		"--kind=dir", "--server="+addr, "--insecure",
+		"--auth-method=jwt-v0", "--auth-token-file="+tokenFile, inputDir,
+	)
+	symLine := captureWrite(
+		"--kind=symlink", "--server="+addr, "--insecure",
+		"--auth-method=jwt-v0", "--auth-token-file="+tokenFile, realSymPath,
+	)
+
+	toolDigest := strings.Split(toolLine, "\t")[0]
+	inFileDigest := strings.Split(inFileLine, "\t")[0]
+	inDirDigest := strings.Split(inDirLine, "\t")[0]
+	symTarget := strings.Split(symLine, "\t")[0]
+	if !strings.Contains(toolLine, "# executable") {
+		t.Errorf("expected executable annotation on tool, got %q", toolLine)
+	}
+	if !strings.Contains(inDirLine, "# directory") {
+		t.Errorf("expected directory annotation on dir, got %q", inDirLine)
+	}
+	if !strings.Contains(symLine, "# symlink") || symTarget != "in.txt" {
+		t.Errorf("expected symlink annotation with target in.txt, got %q", symLine)
+	}
+	// Verify uploaded input directory contains the preserved symlink node.
+	dirHash, dirSize, err := parseDigest(inDirDigest)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("parse input dir digest: %v", err)
 	}
-	os.Stdout = wPipe
-	writeErr := cmdWrite(ctx, []string{
-		"--server=" + addr,
-		"--insecure",
-		"--auth-method=jwt-v0",
-		"--auth-token-file=" + tokenFile,
-		toolPath,
-		inputFile,
-		inputDir,
-	})
-	wPipe.Close()
-	os.Stdout = oldStdout
-	if writeErr != nil {
-		t.Fatalf("cmdWrite: %v", writeErr)
+	rawDir, ok := srv.getBlob(dirHash, dirSize)
+	if !ok {
+		t.Fatalf("input dir blob %s not found in mock CAS", inDirDigest)
 	}
-	var writeOut bytes.Buffer
-	_, _ = io.Copy(&writeOut, rPipe)
-	lines := strings.Split(strings.TrimSpace(writeOut.String()), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("expected 3 write lines, got %d: %q", len(lines), writeOut.String())
+	uploadedDir := &repb.Directory{}
+	if err := proto.Unmarshal(rawDir, uploadedDir); err != nil {
+		t.Fatalf("unmarshal uploaded input dir: %v", err)
 	}
-	toolDigest := strings.Split(lines[0], "\t")[0]
-	inFileDigest := strings.Split(lines[1], "\t")[0]
-	inDirDigest := strings.Split(lines[2], "\t")[0]
-	if !strings.Contains(lines[0], "# executable") {
-		t.Errorf("expected executable annotation on tool, got %q", lines[0])
-	}
-	if !strings.Contains(lines[2], "# directory") {
-		t.Errorf("expected directory annotation on dir, got %q", lines[2])
+	if len(uploadedDir.Symlinks) != 1 || uploadedDir.Symlinks[0].Name != "link.txt" || uploadedDir.Symlinks[0].Target != "a.txt" {
+		t.Errorf("expected preserved symlink link.txt->a.txt in input dir, got %+v", uploadedDir.Symlinks)
 	}
 
 	// ---- Step 2: run remotely with user secrets (no local download) ----
@@ -382,8 +436,10 @@ func TestFullThreeStepSimulation(t *testing.T) {
 		"--input-exec-file-digest=run.sh=" + toolDigest,
 		"--input-file-digest=in.txt=" + inFileDigest,
 		"--input-dir-digest=indir=" + inDirDigest,
+		"--input-symlink=real_link.txt=" + symTarget,
 		"--output-digest=out.txt",
 		"--output-digest=out_dir",
+		"--output-digest=out_link",
 		"--output-digests-file=" + manifestPath,
 		"--",
 		"run.sh",
@@ -426,6 +482,12 @@ func TestFullThreeStepSimulation(t *testing.T) {
 	if !foundExec {
 		t.Errorf("run.sh not marked executable in Action input root: %+v", srv.lastInputRoot.Files)
 	}
+	// Verify top-level symlink preserved in Action input root.
+	if len(srv.lastInputRoot.Symlinks) != 1 ||
+		srv.lastInputRoot.Symlinks[0].Name != "real_link.txt" ||
+		srv.lastInputRoot.Symlinks[0].Target != "in.txt" {
+		t.Errorf("unexpected symlinks in Action input root: %+v", srv.lastInputRoot.Symlinks)
+	}
 
 	// Verify out.txt was NOT downloaded locally by step 2.
 	if _, err := os.Stat(filepath.Join(tmp, "out.txt")); !os.IsNotExist(err) {
@@ -437,7 +499,7 @@ func TestFullThreeStepSimulation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var outFileDigest, outDirDigest string
+	var outFileDigest, outDirDigest, outLinkLine string
 	for _, line := range strings.Split(strings.TrimSpace(string(manifestData)), "\n") {
 		parts := strings.Split(line, "\t")
 		switch parts[1] {
@@ -445,10 +507,15 @@ func TestFullThreeStepSimulation(t *testing.T) {
 			outFileDigest = parts[0]
 		case "out_dir":
 			outDirDigest = parts[0]
+		case "out_link":
+			outLinkLine = line
 		}
 	}
 	if outFileDigest == "" || outDirDigest == "" {
 		t.Fatalf("missing digests in manifest:\n%s", string(manifestData))
+	}
+	if !strings.HasPrefix(outLinkLine, "out.txt\tout_link\t# symlink") {
+		t.Errorf("expected symlink entry for out_link in manifest, got %q", outLinkLine)
 	}
 
 	dlFile := filepath.Join(tmp, "downloaded", "out.txt")
@@ -496,6 +563,14 @@ func TestFullThreeStepSimulation(t *testing.T) {
 	}
 	if info.Mode()&0o111 == 0 {
 		t.Errorf("expected executable bit on %s, got mode %v", nestedPath, info.Mode())
+	}
+	nestedLinkPath := filepath.Join(dlDir, "sub", "nested_link")
+	gotTarget, err := os.Readlink(nestedLinkPath)
+	if err != nil {
+		t.Fatalf("readlink %s: %v", nestedLinkPath, err)
+	}
+	if gotTarget != "nested.sh" {
+		t.Errorf("nested_link target = %q, want %q", gotTarget, "nested.sh")
 	}
 }
 

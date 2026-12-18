@@ -40,6 +40,7 @@ Inputs:
   --input-file-digest=DST=HASH/SIZE       Reference an existing CAS file blob (repeatable)
   --input-exec-file-digest=DST=HASH/SIZE  Reference an existing executable CAS file blob (repeatable)
   --input-dir-digest=DST=HASH/SIZE        Reference an existing CAS Directory (repeatable)
+  --input-symlink=DST=TARGET              Create a symlink in the input root (repeatable)
 
 Outputs:
   --output=SRC[=DST]         Declare SRC as an output file and download it
@@ -94,7 +95,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	cf := &clientFlags{}
 	cf.register(fs)
 
-	var envs, platforms, inputs, inputFileDigests, inputExecFileDigests, inputDirDigests stringList
+	var envs, platforms, inputs, inputFileDigests, inputExecFileDigests, inputDirDigests, inputSymlinks stringList
 	var outputs, outputDirs, outputDigests, userSecretNames stringList
 	fs.Var(&envs, "env", "Environment variable for the action, KEY=VALUE (repeatable)")
 	fs.Var(&platforms, "platform", "Platform property, KEY=VALUE (repeatable)")
@@ -102,6 +103,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	fs.Var(&inputFileDigests, "input-file-digest", "Reference existing CAS file, DST=HASH/SIZE (repeatable)")
 	fs.Var(&inputExecFileDigests, "input-exec-file-digest", "Reference existing executable CAS file, DST=HASH/SIZE (repeatable)")
 	fs.Var(&inputDirDigests, "input-dir-digest", "Reference existing CAS directory, DST=HASH/SIZE (repeatable)")
+	fs.Var(&inputSymlinks, "input-symlink", "Create symlink in the input root, DST=TARGET (repeatable)")
 	fs.Var(&outputs, "output", "Declare an output file and download it, SRC[=DST] (repeatable)")
 	fs.Var(&outputDirs, "output-dir", "Declare an output directory, SRC[=DST] (repeatable; not downloaded)")
 	fs.Var(&outputDigests, "output-digest", "Declare an output and record its digest in the manifest, PATH (repeatable)")
@@ -191,6 +193,15 @@ func cmdRun(ctx context.Context, args []string) error {
 		}
 		if err := in.addDirDigest(dst, Digest{Hash: hash, Size: size}); err != nil {
 			return fmt.Errorf("--input-dir-digest: %w", err)
+		}
+	}
+	for _, spec := range inputSymlinks {
+		dst, target, err := kvFlag(spec)
+		if err != nil {
+			return &usageErr{msg: fmt.Sprintf("--input-symlink: %s", err)}
+		}
+		if err := in.addSymlink(dst, target); err != nil {
+			return fmt.Errorf("--input-symlink: %w", err)
 		}
 	}
 
@@ -418,6 +429,10 @@ func writeDigestsFile(path string, r *execResult, want []string) error {
 	for _, od := range r.OutputDirectories {
 		dirByPath[od.Path] = od
 	}
+	linkByPath := make(map[string]*repb.OutputSymlink, len(r.OutputSymlinks))
+	for _, osym := range r.OutputSymlinks {
+		linkByPath[osym.Path] = osym
+	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("--output-digests-file: %w", err)
@@ -446,6 +461,10 @@ func writeDigestsFile(path string, r *execResult, want []string) error {
 		if od, ok := dirByPath[p]; ok {
 			fmt.Fprintf(bw, "%s/%d\t%s\t# tree digest (directory)\n",
 				od.TreeDigest.Hash, od.TreeDigest.SizeBytes, p)
+			continue
+		}
+		if osym, ok := linkByPath[p]; ok {
+			fmt.Fprintf(bw, "%s\t%s\t# symlink\n", osym.Target, p)
 			continue
 		}
 		tmp.Close()

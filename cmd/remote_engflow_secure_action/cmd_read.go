@@ -148,6 +148,16 @@ func (c *Client) downloadTree(ctx context.Context, treeD Digest, dst string) err
 				return err
 			}
 		}
+		for _, sn := range dir.Symlinks {
+			linkPath := filepath.Join(localDir, sn.Name)
+			// Remove any pre-existing entry so re-materialization is idempotent.
+			if err := os.Remove(linkPath); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if err := os.Symlink(sn.Target, linkPath); err != nil {
+				return fmt.Errorf("symlink %s -> %s: %w", linkPath, sn.Target, err)
+			}
+		}
 		return nil
 	}
 	return walk(tree.Root, dst)

@@ -15,3 +15,17 @@ mock_binary = rule(
         ),
     },
 )
+
+def _mock_symlink_impl(ctx):
+    link = ctx.actions.declare_symlink(ctx.label.name)
+    ctx.actions.symlink(output = link, target_path = ctx.attr.target_path)
+    return [DefaultInfo(files = depset([link]))]
+
+mock_symlink = rule(
+    implementation = _mock_symlink_impl,
+    attrs = {
+        "target_path": attr.string(
+            mandatory = True,
+        ),
+    },
+)

@@ -1,0 +1,21 @@
+load("@rules_go//proto:def.bzl", "go_proto_library")
+load("@rules_proto//proto:defs.bzl", "proto_library")
+
+# Vendored from https://github.com/EngFlow/engflowapis/blob/main/engflow/type/compact_digest.proto
+# Local changes: `option go_package` rewritten and the field_behavior
+# annotations removed (see the note at the top of compact_digest.proto).
+proto_library(
+    name = "compact_digest_proto",
+    srcs = ["compact_digest.proto"],
+    # Strip the third_party/ prefix so imports written as
+    # "engflow/type/compact_digest.proto" resolve under protoc's -I path.
+    strip_import_prefix = "/third_party",
+    visibility = ["//visibility:public"],
+)
+
+go_proto_library(
+    name = "compact_digest_go_proto",
+    importpath = "github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/type",
+    proto = ":compact_digest_proto",
+    visibility = ["//visibility:public"],
+)

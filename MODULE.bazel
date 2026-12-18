@@ -33,7 +33,6 @@ module(
 bazel_dep(name = "bazel_skylib", version = "1.8.2")
 bazel_dep(name = "package_metadata", version = "0.0.6")
 bazel_dep(name = "platforms", version = "1.0.0")
-
 bazel_dep(name = "bazelrc-preset.bzl", version = "1.6.0")
 
 # Fetch and register prebuilt tool binaries for every supported exec platform.
@@ -54,9 +53,70 @@ register_toolchains("@remote_engflow_secure_action_toolchains//:all")
 # release and never need these transitively.
 
 bazel_dep(name = "aspect_gazelle_prebuilt", version = "0.0.30", dev_dependency = True)
-bazel_dep(name = "rules_go", version = "0.66.0", dev_dependency = True, repo_name = "io_bazel_rules_go")
+bazel_dep(name = "rules_go", version = "0.66.0", dev_dependency = True)
+bazel_dep(name = "rules_proto", version = "7.1.0", dev_dependency = True)
+bazel_dep(name = "protobuf", version = "37.0", dev_dependency = True)
+bazel_dep(name = "gazelle", version = "0.50.0", dev_dependency = True)
 bazel_dep(name = "bazel_lib", version = "3.0.0", dev_dependency = True)
 
-# Pin a hermetic Go SDK for devs who build the tool from source.
-go_sdk = use_extension("@io_bazel_rules_go//go:extensions.bzl", "go_sdk", dev_dependency = True)
-go_sdk.download(version = "1.27.5")
+# rules_license is pulled in as a dev dep for the generated
+# package_info() rule that remote-apis' regenerated root BUILD.bazel
+# emits (via its `module_metadata` stanza).
+bazel_dep(name = "rules_license", version = "1.0.0", dev_dependency = True)
+
+# Pin a hermetic Go SDK for devs who build the tool from source. Explicit
+# `sdks` entries let rules_go skip its go.dev/dl?mode=json discovery call,
+# which fails behind the internal downloader-config rewrite (the JFrog
+# pull-through serves HTML for that query, not JSON).
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk", dev_dependency = True)
+go_sdk.download(
+    sdks = {
+        "linux_amd64": (
+            "go1.27.5.linux-amd64.tar.gz",
+            "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+        ),
+        "linux_arm64": (
+            "go1.27.5.linux-arm64.tar.gz",
+            "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+        ),
+        "darwin_arm64": (
+            "go1.27.5.darwin-arm64.tar.gz",
+            "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0",
+        ),
+    },
+    urls = ["https://go.dev/dl/{}"],
+    version = "1.27.5",
+)
+
+# Resolve Go module dependencies from go.mod / go.sum.
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps", dev_dependency = True)
+# Inject the dev-dep toolchain repos that remote-apis' hand-written BUILD
+# files load. go_deps-generated external repos otherwise don't see these.
+inject_repo(go_deps, "protobuf", "rules_go", "rules_proto", "rules_license")
+go_deps.from_file(go_mod = "//:go.mod")
+
+# remote-apis ships hand-written BUILD files that `load("@rules_proto//...")`
+# and `load("@protobuf//...")`. We never build the .proto rules in that repo
+# — we only link against its pre-generated .pb.go — so tell gazelle to
+# regenerate the BUILD files from scratch, which produces plain
+# go_library rules with no rules_proto dependency.
+go_deps.gazelle_override(
+    path = "github.com/bazelbuild/remote-apis",
+    # "clean" tells gazelle to wipe every hand-written BUILD file in the
+    # module before regenerating, which is exactly what we need here —
+    # remote-apis ships C++/Java/cc_grpc rules that load @grpc, @protobuf
+    # and @rules_license, none of which are in our dev-dep graph.
+    build_file_generation = "clean",
+    directives = [
+        "gazelle:proto disable_global",
+        "gazelle:go_grpc_compiler @rules_go//proto:go_grpc_v2",
+    ],
+)
+use_repo(
+    go_deps,
+    "bazel_gazelle_go_repository_config",
+    "com_github_bazelbuild_remote_apis",
+    "org_golang_google_genproto_googleapis_bytestream",
+    "org_golang_google_grpc",
+    "org_golang_google_protobuf",
+)

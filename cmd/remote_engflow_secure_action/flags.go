@@ -1,0 +1,130 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"strings"
+)
+
+// stringList is a flag.Value for repeatable string flags. Order of insertion
+// is preserved so --input and --output paths stay stable across runs.
+type stringList []string
+
+func (s *stringList) String() string     { return strings.Join(*s, ",") }
+func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
+
+// kvFlag parses a KEY=VALUE string. Used for --env and --platform.
+func kvFlag(spec string) (key, value string, err error) {
+	i := strings.IndexByte(spec, '=')
+	if i < 0 {
+		return "", "", fmt.Errorf("expected KEY=VALUE, got %q", spec)
+	}
+	return spec[:i], spec[i+1:], nil
+}
+
+// splitSrcDst parses SRC[=DST] forms used by --input and --output. If no '='
+// is present, dst defaults to src.
+func splitSrcDst(spec string) (src, dst string, err error) {
+	if i := strings.IndexByte(spec, '='); i >= 0 {
+		src, dst = spec[:i], spec[i+1:]
+	} else {
+		src, dst = spec, spec
+	}
+	if src == "" || dst == "" {
+		return "", "", fmt.Errorf("expected PATH or SRC=DST, got %q", spec)
+	}
+	return src, dst, nil
+}
+
+// splitDstDigest parses DST=HASH/SIZE used by --input-file-digest and
+// --input-dir-digest to reference an existing CAS blob.
+func splitDstDigest(spec string) (dst, hash string, size int64, err error) {
+	i := strings.IndexByte(spec, '=')
+	if i < 0 {
+		return "", "", 0, fmt.Errorf("expected DST=HASH/SIZE, got %q", spec)
+	}
+	dst = spec[:i]
+	hash, size, err = parseDigest(spec[i+1:])
+	if err != nil {
+		return "", "", 0, err
+	}
+	if dst == "" {
+		return "", "", 0, fmt.Errorf("empty DST in %q", spec)
+	}
+	return dst, hash, size, nil
+}
+
+// parseDigest parses the HASH/SIZE form used for the `read` subcommand's
+// positional argument and for the digest half of splitDstDigest.
+func parseDigest(spec string) (hash string, size int64, err error) {
+	i := strings.IndexByte(spec, '/')
+	if i < 0 {
+		return "", 0, fmt.Errorf("expected HASH/SIZE, got %q", spec)
+	}
+	hash = spec[:i]
+	if _, scanErr := fmt.Sscanf(spec[i+1:], "%d", &size); scanErr != nil {
+		return "", 0, fmt.Errorf("invalid size in %q: %w", spec, scanErr)
+	}
+	if hash == "" || size < 0 {
+		return "", 0, fmt.Errorf("invalid HASH/SIZE value %q", spec)
+	}
+	return hash, size, nil
+}
+
+// clientFlags are the dial + auth options shared by every subcommand.
+type clientFlags struct {
+	Server        string
+	Instance      string
+	Insecure      bool
+	TLSCA         string
+	AuthTokenFile string
+	AuthMethod    string
+	HeaderFlag    stringList
+
+	// AuthToken is populated by resolveAuth() from AuthTokenFile.
+	AuthToken string
+}
+
+func (c *clientFlags) register(fs *flag.FlagSet) {
+	fs.StringVar(&c.Server, "server", "", "Remote execution endpoint, e.g. grpcs://remote.example.com:443")
+	fs.StringVar(&c.Instance, "instance", "", "REAPI instance_name (optional; many servers use \"default\")")
+	fs.BoolVar(&c.Insecure, "insecure", false, "Use plaintext gRPC (no TLS)")
+	fs.StringVar(&c.TLSCA, "tls-ca", "", "Path to a PEM-encoded CA bundle to trust (optional)")
+	fs.StringVar(&c.AuthTokenFile, "auth-token-file", "", "Path to a file containing the EngFlow auth token to send as x-engflow-auth-token")
+	fs.StringVar(&c.AuthMethod, "auth-method", "jwt-v0", "Value sent as the x-engflow-auth-method request metadata header")
+	fs.Var(&c.HeaderFlag, "header", "Extra gRPC metadata header to attach, NAME=VALUE (repeatable)")
+}
+
+// resolveAuth reads AuthTokenFile into AuthToken. Call after fs.Parse.
+func (c *clientFlags) resolveAuth() error {
+	if c.AuthTokenFile == "" {
+		return nil
+	}
+	data, err := readFileTrimmed(c.AuthTokenFile)
+	if err != nil {
+		return fmt.Errorf("--auth-token-file: %w", err)
+	}
+	c.AuthToken = data
+	return nil
+}
+
+// validate checks the invariants that are independent of the subcommand.
+func (c *clientFlags) validate() error {
+	if c.Server == "" {
+		return &usageErr{msg: "--server is required"}
+	}
+	return nil
+}
+
+// extraHeaders returns parsed NAME=VALUE pairs from --header.
+func (c *clientFlags) extraHeaders() ([][2]string, error) {
+	out := make([][2]string, 0, len(c.HeaderFlag))
+	for _, h := range c.HeaderFlag {
+		k, v, err := kvFlag(h)
+		if err != nil {
+			return nil, fmt.Errorf("--header: %w", err)
+		}
+		out = append(out, [2]string{k, v})
+	}
+	return out, nil
+}

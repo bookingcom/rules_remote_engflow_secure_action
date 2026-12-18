@@ -6,9 +6,10 @@
 e2e              export-ignore
 examples         export-ignore
 
-# The Go tool sources are only needed for building from source during
-# development; released archives ship prebuilt binaries attached to the
-# GitHub release instead, so the Go sources add weight for no gain.
+# The Go tool sources, vendored protos, and Go module metadata are only
+# needed for building the tool from source during development; released
+# archives ship prebuilt binaries attached to the GitHub release instead.
 cmd              export-ignore
+third_party      export-ignore
 go.mod           export-ignore
 go.sum           export-ignore

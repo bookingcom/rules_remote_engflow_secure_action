@@ -1,0 +1,166 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+
+	secretv1 "github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/secret/v1"
+	engflowtype "github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/type"
+	"google.golang.org/protobuf/proto"
+)
+
+// The EngFlow user-secrets flow (engflow.secret.v1.UserSecrets):
+//
+//  1. Serialize the per-run secrets into a plaintext blob.
+//  2. Generate a 256-bit key and a 96-bit nonce, encrypt the blob with
+//     AES-256-GCM. The server contract on this ruleset is: the ciphertext
+//     stored in the CAS is the 12-byte nonce followed by the GCM output
+//     (ciphertext || tag).
+//  3. Upload the ciphertext to the CAS; record its digest.
+//  4. Build a UserSecrets proto {digest, algorithm="aes-256-gcm", key} and
+//     ship it as the `x-engflow-user-secrets-bin` gRPC metadata header on
+//     the Execute RPC — see client.execute() for the attachment.
+//
+// Note on the plaintext format: EngFlow's public proto does not define the
+// plaintext encoding. This client writes newline-delimited `NAME=VALUE`
+// lines (UTF-8), which matches the common "env file" convention and the
+// documented end-state (secrets surface as action env vars). If a given
+// EngFlow server expects a different format (e.g. a protobuf map or JSON),
+// edit marshalUserSecretsPlaintext — it is the only place that needs to
+// change.
+
+// readSecretsFile reads a JSON object mapping secret name to secret value
+// from disk. Returned names are sorted for stable output and a stable
+// plaintext encoding (so the ciphertext digest is deterministic given the
+// key+nonce).
+func readSecretsFile(path string) ([]string, map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	var kv map[string]string
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&kv); err != nil {
+		return nil, nil, fmt.Errorf("parse %s: %w (expected {\"NAME\":\"VALUE\",...})", path, err)
+	}
+	for name, val := range kv {
+		if name == "" {
+			return nil, nil, fmt.Errorf("parse %s: empty secret name", path)
+		}
+		if val == "" {
+			return nil, nil, fmt.Errorf("parse %s: secret %q has empty value", path, name)
+		}
+	}
+	names := make([]string, 0, len(kv))
+	for n := range kv {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names, kv, nil
+}
+
+// marshalUserSecretsPlaintext serializes the name/value map into the blob
+// the server will decrypt and parse. Uses dotenv-style NAME=VALUE lines.
+// See the file-level doc for the format caveat.
+func marshalUserSecretsPlaintext(names []string, kv map[string]string) ([]byte, error) {
+	var buf bytes.Buffer
+	for _, n := range names {
+		v := kv[n]
+		// Fail fast on values that would break the line-oriented format —
+		// these would silently truncate otherwise.
+		if hasAny(v, "\n", "\r", "\x00") {
+			return nil, fmt.Errorf("secret %q contains newline or NUL; the dotenv-style plaintext format cannot encode it (see secrets.go)", n)
+		}
+		buf.WriteString(n)
+		buf.WriteByte('=')
+		buf.WriteString(v)
+		buf.WriteByte('\n')
+	}
+	return buf.Bytes(), nil
+}
+
+func hasAny(s string, needles ...string) bool {
+	for _, n := range needles {
+		if bytes.Contains([]byte(s), []byte(n)) {
+			return true
+		}
+	}
+	return false
+}
+
+// buildUserSecretsHeader wraps a secrets file into a UserSecrets envelope
+// ready for attachment as `x-engflow-user-secrets-bin` metadata on an
+// Execute call. It uploads the ciphertext to the CAS as a side effect.
+// Returns the marshaled proto message bytes (raw proto bytes, since
+// metadata ending in `-bin` carries binary values).
+func (c *Client) buildUserSecretsHeader(ctx context.Context, path string) ([]byte, []string, error) {
+	names, kv, err := readSecretsFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	plaintext, err := marshalUserSecretsPlaintext(names, kv)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// AES-256-GCM. Key: 32 bytes random; Nonce: 12 bytes random (GCM
+	// standard). Wire format: nonce || Seal(nonce, plaintext).
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, nil, fmt.Errorf("generate AES key: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, nil, fmt.Errorf("init AES cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, fmt.Errorf("init GCM: %w", err)
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, fmt.Errorf("generate nonce: %w", err)
+	}
+	// Prepend the nonce to the ciphertext per the file-level doc; Seal
+	// returns ciphertext||tag, so the final blob is nonce||ct||tag.
+	blob := gcm.Seal(nonce, nonce, plaintext, nil)
+
+	// Zero out the plaintext best-effort now that it's encrypted; nothing
+	// else holds a reference after this returns.
+	for i := range plaintext {
+		plaintext[i] = 0
+	}
+
+	ctD, err := c.uploadBlob(ctx, blob)
+	if err != nil {
+		return nil, nil, fmt.Errorf("upload user-secrets ciphertext: %w", err)
+	}
+
+	rawHash, err := hex.DecodeString(ctD.Hash)
+	if err != nil {
+		return nil, nil, fmt.Errorf("digest hash is not hex: %w", err)
+	}
+
+	envelope := &secretv1.UserSecrets{
+		CiphertextDigest: &engflowtype.CompactDigest{
+			Hash:      rawHash,
+			SizeBytes: uint64(ctD.Size),
+		},
+		Algorithm: "aes-256-gcm",
+		Key:       key,
+	}
+	out, err := proto.Marshal(envelope)
+	if err != nil {
+		return nil, nil, fmt.Errorf("marshal UserSecrets: %w", err)
+	}
+	return out, names, nil
+}

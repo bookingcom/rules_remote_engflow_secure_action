@@ -25,6 +25,8 @@ common --config=ruleset
 # also affects the contents of the lock file.
 common --lockfile_mode=error
 
+common --repo_env=DO_NOT_TRACK=1
+
 # Load any settings specific to the current user.
 # .bazelrc.user should appear in .gitignore so that settings are not shared with team members
 # This needs to be last statement in this

@@ -10,7 +10,9 @@ import (
 
 const writeUsage = `usage: remote_engflow_secure_action write [flags] PATH [PATH...]
 
-Upload each local file to the CAS and print "HASH/SIZE  PATH" per file.
+Upload each local file or directory to the CAS and print "HASH/SIZE\tPATH" per entry.
+Directories are uploaded as a REAPI Directory Merkle tree and annotated with "# directory".
+Executable files are annotated with "# executable".
 
 Required:
   --server=HOST[:PORT]
@@ -32,6 +34,9 @@ func cmdWrite(ctx context.Context, args []string) error {
 	if err := cf.validate(); err != nil {
 		return err
 	}
+	if err := cf.applyAuthConfig(fs); err != nil {
+		return err
+	}
 	if err := cf.resolveAuth(); err != nil {
 		return err
 	}
@@ -47,11 +52,34 @@ func cmdWrite(ctx context.Context, args []string) error {
 	defer client.Close()
 
 	for _, p := range paths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if fi.IsDir() {
+			in := newInputs()
+			if err := in.expandDir(p, ""); err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
+			d, err := in.buildRoot(ctx, client)
+			if err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
+			fmt.Printf("%s\t%s\t# directory\n", d, p)
+			continue
+		}
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("%s: not a regular file or directory (mode %v)", p, fi.Mode())
+		}
 		d, err := client.uploadFile(ctx, p)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
-		fmt.Printf("%s\t%s\n", d, p)
+		if fi.Mode()&0o111 != 0 {
+			fmt.Printf("%s\t%s\t# executable\n", d, p)
+		} else {
+			fmt.Printf("%s\t%s\n", d, p)
+		}
 	}
 	return nil
 }

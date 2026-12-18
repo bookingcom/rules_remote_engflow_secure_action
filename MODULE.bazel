@@ -147,7 +147,9 @@ use_repo(
     go_deps,
     "bazel_gazelle_go_repository_config",
     "com_github_bazelbuild_remote_apis",
+    "com_google_cloud_go_longrunning",
     "org_golang_google_genproto_googleapis_bytestream",
+    "org_golang_google_genproto_googleapis_rpc",
     "org_golang_google_grpc",
     "org_golang_google_protobuf",
 )

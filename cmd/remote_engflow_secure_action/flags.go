@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -79,10 +82,22 @@ type clientFlags struct {
 	TLSCA         string
 	AuthTokenFile string
 	AuthMethod    string
+	AuthConfig    string
 	HeaderFlag    stringList
 
 	// AuthToken is populated by resolveAuth() from AuthTokenFile.
 	AuthToken string
+}
+
+// authConfigFile is the JSON schema accepted by --auth-config.
+// Fields map directly to the authentication/dial flags of this tool.
+// Explicit CLI flags always override values loaded from --auth-config.
+type authConfigFile struct {
+	AuthTokenFile string   `json:"auth_token_file,omitempty"`
+	AuthMethod    string   `json:"auth_method,omitempty"`
+	TLSCA         string   `json:"tls_ca,omitempty"`
+	Insecure      *bool    `json:"insecure,omitempty"`
+	Headers       []string `json:"header,omitempty"`
 }
 
 func (c *clientFlags) register(fs *flag.FlagSet) {
@@ -92,7 +107,46 @@ func (c *clientFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.TLSCA, "tls-ca", "", "Path to a PEM-encoded CA bundle to trust (optional)")
 	fs.StringVar(&c.AuthTokenFile, "auth-token-file", "", "Path to a file containing the EngFlow auth token to send as x-engflow-auth-token")
 	fs.StringVar(&c.AuthMethod, "auth-method", "jwt-v0", "Value sent as the x-engflow-auth-method request metadata header")
+	fs.StringVar(&c.AuthConfig, "auth-config", "", "Path to a JSON file containing authentication/dial flags (auth_token_file, auth_method, tls_ca, insecure, header)")
 	fs.Var(&c.HeaderFlag, "header", "Extra gRPC metadata header to attach, NAME=VALUE (repeatable)")
+}
+
+// applyAuthConfig merges values from --auth-config into c for any flag that
+// was not explicitly set on the command line. Call after fs.Parse and before
+// resolveAuth.
+func (c *clientFlags) applyAuthConfig(fs *flag.FlagSet) error {
+	if c.AuthConfig == "" {
+		return nil
+	}
+	data, err := os.ReadFile(c.AuthConfig)
+	if err != nil {
+		return fmt.Errorf("--auth-config: %w", err)
+	}
+	var cfg authConfigFile
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		return fmt.Errorf("--auth-config %s: %w", c.AuthConfig, err)
+	}
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+
+	if !explicit["auth-token-file"] && cfg.AuthTokenFile != "" {
+		c.AuthTokenFile = cfg.AuthTokenFile
+	}
+	if !explicit["auth-method"] && cfg.AuthMethod != "" {
+		c.AuthMethod = cfg.AuthMethod
+	}
+	if !explicit["tls-ca"] && cfg.TLSCA != "" {
+		c.TLSCA = cfg.TLSCA
+	}
+	if !explicit["insecure"] && cfg.Insecure != nil {
+		c.Insecure = *cfg.Insecure
+	}
+	if !explicit["header"] && len(cfg.Headers) > 0 {
+		c.HeaderFlag = append(c.HeaderFlag, cfg.Headers...)
+	}
+	return nil
 }
 
 // resolveAuth reads AuthTokenFile into AuthToken. Call after fs.Parse.

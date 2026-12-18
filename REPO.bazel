@@ -2,6 +2,6 @@
 
 repo(
     default_package_metadata = [
-        "//:package_metadata",
+        "//remote_engflow_secure_action/metadata:package_metadata",
     ],
 )

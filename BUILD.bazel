@@ -1,7 +1,5 @@
 load("@bazel_env.bzl", "bazel_env")
 load("@package_metadata//licenses/rules:license.bzl", "license")
-load("@package_metadata//purl:purl.bzl", "purl")
-load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 
 # Gazelle directives. These are at the repo root because `aspect_gazelle`
 # walks from here and directives apply to the current package and below.
@@ -23,15 +21,6 @@ load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 # gazelle:exclude third_party
 # gazelle:resolve go github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/secret/v1 //third_party/engflow/secret/v1:secret_v1_go_proto
 # gazelle:resolve go github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/type //third_party/engflow/type:compact_digest_go_proto
-
-package_metadata(
-    name = "package_metadata",
-    purl = purl.bazel(
-        module_name(),
-        module_version(),
-    ),
-    visibility = ["//visibility:public"],
-)
 
 license(
     name = "license",

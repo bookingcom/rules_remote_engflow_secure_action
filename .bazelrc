@@ -27,12 +27,6 @@ common --lockfile_mode=error
 
 common --repo_env=DO_NOT_TRACK=1
 
-# Downloader URL rewrites: adds a pythonhosted.org fallback for PyPI wheels
-# whose primary URL has been rewritten to pypi.org/packages/packages/... by
-# an upstream downloader config (e.g. an internal mirror). See the file for
-# the full rule set.
-common --experimental_downloader_config=%workspace%/tools/downloader.cfg
-
 # Load any settings specific to the current user.
 # .bazelrc.user should appear in .gitignore so that settings are not shared with team members
 # This needs to be last statement in this

@@ -39,7 +39,7 @@ def remote_engflow_secure_action(
         instance = "",
         instance_secret = "ENGFLOW_RPC_CREDENTIALS",
         working_directory = "",
-        do_not_cache = True,
+        do_not_cache = False,
         visibility = None,
         tags = None,
         **kwargs):
@@ -80,7 +80,7 @@ def remote_engflow_secure_action(
         instance_secret: EngFlow on-demand/instance secret name for steps 1 & 3.
             Defaults to `"ENGFLOW_RPC_CREDENTIALS"`.
         working_directory: Optional working directory inside the remote exec root.
-        do_not_cache: Whether to disable remote action caching (default `True`).
+        do_not_cache: Whether to disable remote action caching (default `False`).
         visibility: Standard Bazel visibility applied to the public target.
         tags: Standard Bazel tags applied to all three targets.
         **kwargs: Forwarded to the public target (`engflow_download_outputs`).

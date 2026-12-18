@@ -14,16 +14,13 @@ go_binary(
     visibility = ["//visibility:public"],
 )
 
-# Cross-compile targets used by the release flow to produce one static binary
-# per supported exec platform. Kept here (next to the sources they build) so
+# Cross-compile targets used by the release flow to produce one binary per
+# supported exec platform. Kept here (next to the sources they build) so
 # gazelle regenerates the go_library/go_binary but leaves these alone.
-_CROSS_TARGETS = {
-    "linux_amd64": ("@io_bazel_rules_go//go/toolchain:linux_amd64", ""),
-    "linux_arm64": ("@io_bazel_rules_go//go/toolchain:linux_arm64", ""),
-    "darwin_amd64": ("@io_bazel_rules_go//go/toolchain:darwin_amd64", ""),
-    "darwin_arm64": ("@io_bazel_rules_go//go/toolchain:darwin_arm64", ""),
-    "windows_amd64": ("@io_bazel_rules_go//go/toolchain:windows_amd64", ".exe"),
-    "windows_arm64": ("@io_bazel_rules_go//go/toolchain:windows_arm64", ".exe"),
+_CROSS_PLATFORMS = {
+    "linux_amd64": "@io_bazel_rules_go//go/toolchain:linux_amd64",
+    "linux_arm64": "@io_bazel_rules_go//go/toolchain:linux_arm64",
+    "darwin_arm64": "@io_bazel_rules_go//go/toolchain:darwin_arm64",
 }
 
 [
@@ -33,11 +30,11 @@ _CROSS_TARGETS = {
         target = ":remote_engflow_secure_action",
         visibility = ["//visibility:public"],
     )
-    for platform, (platform_label, _ext) in _CROSS_TARGETS.items()
+    for platform, platform_label in _CROSS_PLATFORMS.items()
 ]
 
 filegroup(
     name = "release_binaries",
-    srcs = [":remote_engflow_secure_action_{}".format(p) for p in _CROSS_TARGETS.keys()],
+    srcs = [":remote_engflow_secure_action_{}".format(p) for p in _CROSS_PLATFORMS.keys()],
     visibility = ["//visibility:public"],
 )

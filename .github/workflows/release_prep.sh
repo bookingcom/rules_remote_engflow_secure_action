@@ -6,7 +6,7 @@
 # Emits:
 #   - rules_remote_engflow_secure_action-<version>.tar.gz   (the module source archive)
 #   - rules_remote_engflow_secure_action-<version>.docs.tar.gz (generated API docs)
-#   - remote_engflow_secure_action-<tag>-<platform>[.exe]   (one per supported platform)
+#   - remote_engflow_secure_action-<tag>-<platform>       (one per supported platform)
 # And prints the release notes body to stdout.
 #
 # The source archive has its `remote_engflow_secure_action/private/versions.bzl`
@@ -27,10 +27,7 @@ ARCHIVE="${MODULE_NAME}-${TAG}.tar.gz"
 PLATFORMS=(
     "linux_amd64"
     "linux_arm64"
-    "darwin_amd64"
     "darwin_arm64"
-    "windows_amd64"
-    "windows_arm64"
 )
 
 bazel build \
@@ -39,12 +36,8 @@ bazel build \
 BAZEL_BIN="$(bazel info bazel-bin)"
 mkdir -p release-assets
 for p in "${PLATFORMS[@]}"; do
-    case "$p" in
-        windows_*) ext=".exe" ;;
-        *)         ext="" ;;
-    esac
-    asset="release-assets/remote_engflow_secure_action-${TAG}-${p}${ext}"
-    cp "${BAZEL_BIN}/cmd/remote_engflow_secure_action/remote_engflow_secure_action_${p}${ext}" "$asset"
+    asset="release-assets/remote_engflow_secure_action-${TAG}-${p}"
+    cp "${BAZEL_BIN}/cmd/remote_engflow_secure_action/remote_engflow_secure_action_${p}" "$asset"
     chmod +x "$asset"
 done
 
@@ -61,10 +54,10 @@ def integrity(path):
     digest = hashlib.sha256(open(path, "rb").read()).digest()
     return "sha256-" + base64.b64encode(digest).decode()
 
-entries = {}
-for p in platforms:
-    ext = ".exe" if p.startswith("windows_") else ""
-    entries[p] = integrity(f"release-assets/remote_engflow_secure_action-v{version}-{p}{ext}")
+entries = {
+    p: integrity(f"release-assets/remote_engflow_secure_action-v{version}-{p}")
+    for p in platforms
+}
 
 text = open(versions_bzl).read()
 text = re.sub(r'TOOL_VERSION\s*=\s*"[^"]*"', f'TOOL_VERSION = "{version}"', text, count=1)

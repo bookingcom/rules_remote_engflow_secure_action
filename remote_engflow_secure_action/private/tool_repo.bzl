@@ -3,21 +3,20 @@
 load(":platforms.bzl", "TOOLCHAIN_PLATFORMS")
 load(":versions.bzl", "TOOL_INTEGRITY", "TOOL_VERSION")
 
-_RELEASE_URL = "https://github.com/bookingcom/rules_remote_engflow_secure_action/releases/download/v{version}/remote_engflow_secure_action-v{version}-{platform}{ext}"
+_RELEASE_URL = "https://github.com/bookingcom/rules_remote_engflow_secure_action/releases/download/v{version}/remote_engflow_secure_action-v{version}-{platform}"
 
 _BUILD = """\
 load("@rules_remote_engflow_secure_action//remote_engflow_secure_action:toolchain.bzl", "remote_engflow_secure_action_toolchain")
 
 remote_engflow_secure_action_toolchain(
     name = "toolchain",
-    tool = "remote_engflow_secure_action{ext}",
+    tool = "remote_engflow_secure_action",
     visibility = ["//visibility:public"],
 )
 """
 
 def _tool_repo_impl(rctx):
     platform = rctx.attr.platform
-    meta = TOOLCHAIN_PLATFORMS[platform]
     integrity = TOOL_INTEGRITY.get(platform, "")
     if not integrity:
         fail(
@@ -26,18 +25,13 @@ def _tool_repo_impl(rctx):
             "that has not been through the release flow; build the tool from source via " +
             "//cmd/remote_engflow_secure_action instead, or install a tagged release.",
         )
-    url = _RELEASE_URL.format(
-        version = TOOL_VERSION,
-        platform = platform,
-        ext = meta.exe_ext,
-    )
     rctx.download(
-        url = url,
-        output = "remote_engflow_secure_action" + meta.exe_ext,
+        url = _RELEASE_URL.format(version = TOOL_VERSION, platform = platform),
+        output = "remote_engflow_secure_action",
         executable = True,
         integrity = integrity,
     )
-    rctx.file("BUILD.bazel", _BUILD.format(ext = meta.exe_ext))
+    rctx.file("BUILD.bazel", _BUILD)
     return rctx.repo_metadata(reproducible = True)
 
 tool_repo = repository_rule(

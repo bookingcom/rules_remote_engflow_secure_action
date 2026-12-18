@@ -1,7 +1,10 @@
 bcr_test_module:
   module_path: "e2e/smoke"
   matrix:
-    platform: ["debian11", "macos", "ubuntu2204", "windows"]
+    # Supported exec platforms match the prebuilt toolchain in
+    # //remote_engflow_secure_action/private:platforms.bzl (linux amd64/arm64,
+    # darwin arm64). BCR provisions macos runners as arm64.
+    platform: ["debian11", "ubuntu2204", "macos"]
     bazel: ["9.*", "8.*"]
   tasks:
     run_tests:

@@ -1,0 +1,43 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_cross_binary", "go_library")
+
+# Managed by `bazel run //:gazelle`.
+go_library(
+    name = "remote_engflow_secure_action_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/bookingcom/rules_remote_engflow_secure_action/cmd/remote_engflow_secure_action",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "remote_engflow_secure_action",
+    embed = [":remote_engflow_secure_action_lib"],
+    visibility = ["//visibility:public"],
+)
+
+# Cross-compile targets used by the release flow to produce one static binary
+# per supported exec platform. Kept here (next to the sources they build) so
+# gazelle regenerates the go_library/go_binary but leaves these alone.
+_CROSS_TARGETS = {
+    "linux_amd64": ("@io_bazel_rules_go//go/toolchain:linux_amd64", ""),
+    "linux_arm64": ("@io_bazel_rules_go//go/toolchain:linux_arm64", ""),
+    "darwin_amd64": ("@io_bazel_rules_go//go/toolchain:darwin_amd64", ""),
+    "darwin_arm64": ("@io_bazel_rules_go//go/toolchain:darwin_arm64", ""),
+    "windows_amd64": ("@io_bazel_rules_go//go/toolchain:windows_amd64", ".exe"),
+    "windows_arm64": ("@io_bazel_rules_go//go/toolchain:windows_arm64", ".exe"),
+}
+
+[
+    go_cross_binary(
+        name = "remote_engflow_secure_action_{}".format(platform),
+        platform = platform_label,
+        target = ":remote_engflow_secure_action",
+        visibility = ["//visibility:public"],
+    )
+    for platform, (platform_label, _ext) in _CROSS_TARGETS.items()
+]
+
+filegroup(
+    name = "release_binaries",
+    srcs = [":remote_engflow_secure_action_{}".format(p) for p in _CROSS_TARGETS.keys()],
+    visibility = ["//visibility:public"],
+)

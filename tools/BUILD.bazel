@@ -1,4 +1,4 @@
-load("@bazel_gazelle//:def.bzl", "gazelle", "gazelle_binary")
+load("@aspect_gazelle_prebuilt//:def.bzl", "aspect_gazelle")
 load("@bazelrc-preset.bzl", "bazelrc_preset")
 
 bazelrc_preset(
@@ -7,13 +7,16 @@ bazelrc_preset(
 )
 
 # gazelle:map_kind bzl_library bzl_library @bazel_lib//:bzl_library.bzl
-gazelle_binary(
-    name = "gazelle_bin",
-    languages = ["@bazel_skylib_gazelle_plugin//bzl"],
-)
-
-gazelle(
+# repo_config = None opts out of Gazelle's Go external-dep resolution (we only
+# use stdlib for now). Switch to "@bazel_gazelle_go_repository_config//:WORKSPACE"
+# if this ruleset gains external Go deps.
+aspect_gazelle(
     name = "gazelle",
-    gazelle = "gazelle_bin",
+    languages = [
+        "go",
+        "starlark",
+    ],
+    repo_config = None,
     visibility = ["//visibility:public"],
+    with_check = True,
 )

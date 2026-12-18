@@ -1,14 +1,24 @@
-"""Mirror of release info
+"""Tool version and per-platform integrities.
 
-TODO: generate this file from GitHub API"""
+This file is patched at release time by `.github/workflows/release_prep.sh`
+with the real `TOOL_VERSION` (the release tag) and populated `TOOL_INTEGRITY`
+entries (one `sha256-<base64>` per supported exec platform).
 
-# The integrity hashes can be computed with
-# shasum -b -a 384 [downloaded file] | awk '{ print $1 }' | xxd -r -p | base64
-TOOL_VERSIONS = {
-    "1.14.2": {
-        "x86_64-apple-darwin": "sha384-ws4+rANvv0YxM1SgIBUXSG9jT8dKw83nls6R5qYkEKzPUB+viBIEozSsyq2e6i+f",
-        "aarch64-apple-darwin": "sha384-HcvJbxoJtGSavkGu0e7CyD00cBlmDb0TBWJ4JSaNa70zuU3N7XlMOYm3bbQcAv2U",
-        "x86_64-pc-windows-msvc": "sha384-35YN6TKpT0L9qyRBmq48NucvyXEtHnkeC+txf2YZmmJTmOzrAKREA74BA0EZvpar",
-        "x86_64-unknown-linux-gnu": "sha384-QgGOwTaetxY0h5HWCKc/3ZtBs4N/fgaaORthn7UcEv++Idm9W+ntCCZRwvBdwHPD",
-    },
+A development checkout keeps the placeholder values below; dev builds don't
+hit the download path because they build the tool from source via
+`//cmd/remote_engflow_secure_action` and `rules_go`.
+"""
+
+# Replaced at release time with the tag, e.g. "0.1.0".
+TOOL_VERSION = "0.0.0-dev"
+
+# Per-platform integrity (subresource integrity string, "sha256-<base64>").
+# Replaced at release time by the release_prep.sh script.
+TOOL_INTEGRITY = {
+    "linux_amd64": "",
+    "linux_arm64": "",
+    "darwin_amd64": "",
+    "darwin_arm64": "",
+    "windows_amd64": "",
+    "windows_arm64": "",
 }

@@ -7,12 +7,12 @@ bazelrc_preset(
 )
 
 # gazelle:map_kind bzl_library bzl_library @bazel_lib//:bzl_library.bzl
-# gazelle:prefix github.com/bookingcom/rules_remote_engflow_secure_action
-# gazelle:exclude third_party
 #
 # repo_config points gazelle at the go_repository declarations synthesized
 # by the go_deps extension from our go.mod, so Gazelle resolves external Go
 # imports to the right @com_github_… labels on `bazel run //:gazelle`.
+# The repo-wide `# gazelle:prefix` and `# gazelle:exclude third_party`
+# directives live in //BUILD.bazel so they apply to every package.
 aspect_gazelle(
     name = "gazelle",
     languages = [

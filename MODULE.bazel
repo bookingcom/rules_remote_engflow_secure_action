@@ -72,6 +72,7 @@ bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2", dev_dependency = T
 # `pre-commit install` without a system Python install.
 bazel_dep(name = "rules_python", version = "2.5.2", dev_dependency = True)
 bazel_dep(name = "aspect_rules_py", version = "1.13.0", dev_dependency = True)
+bazel_dep(name = "rules_uv", version = "0.89.2", dev_dependency = True)
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
 python.toolchain(

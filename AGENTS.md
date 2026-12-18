@@ -49,22 +49,29 @@ Treat the BUILD graph as generated artifacts.
 
 ### Where this rule is relaxed
 
-Three BUILD trees are not under gazelle's control and **do** require
+Two BUILD trees are not under gazelle's control and **do** require
 hand edits:
 
 - `//third_party/engflow/**/BUILD.bazel` — vendored proto bindings.
-  Hand-written `proto_library` + `go_proto_library`; gazelle is told
-  to skip this subtree via `# gazelle:exclude third_party` in
-  `tools/BUILD.bazel`.
-- `//tools/pre_commit/BUILD.bazel` — the hand-wrapped py_binary for
-  pre-commit. One `py_binary` rule only; keep it that way.
+  Hand-written `proto_library` + `go_proto_library` with
+  `strip_import_prefix = "/third_party"` so upstream-style imports
+  keep working. Gazelle is told to skip this subtree via
+  `# gazelle:exclude third_party` in the root `BUILD.bazel`. Each
+  package also has a stub `doc.go` so `go mod tidy` recognizes it as
+  internal — do not delete those.
 - `//BUILD.bazel`, `//tools/BUILD.bazel`, `//third_party/patches/BUILD.bazel`,
   `//remote_engflow_secure_action/**` — Starlark glue for the ruleset
   itself (the `bazel_env` toolbelt, the `aspect_gazelle` target, the
-  toolchain repo rules, …). Edit them by hand, then normalize with
-  buildifier.
+  toolchain repo rules, the repo-wide gazelle directives, …). Edit
+  them by hand, then normalize with buildifier.
 
-If you are about to write to a BUILD/.bzl file **outside** those four
+`//tools/pre_commit/BUILD.bazel` is gazelle-managed: the `py_binary`
+and `py_library` rules are regenerated from `pre_commit_main.py` on
+every `bazel run //:gazelle`. Only the `pip_compile`, `exports_files`,
+and the gazelle directives at the top are hand-maintained. If you add
+a new Python source there, run gazelle; don't type a `py_binary`.
+
+If you are about to write to a BUILD/.bzl file **outside** those
 areas, stop and run gazelle instead.
 
 ## Build / run / test

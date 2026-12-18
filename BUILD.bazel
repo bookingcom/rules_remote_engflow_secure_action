@@ -3,6 +3,27 @@ load("@package_metadata//licenses/rules:license.bzl", "license")
 load("@package_metadata//purl:purl.bzl", "purl")
 load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
 
+# Gazelle directives. These are at the repo root because `aspect_gazelle`
+# walks from here and directives apply to the current package and below.
+#
+#   prefix
+#       Base Go import path. Gazelle rewrites //cmd/... BUILD files to use
+#       `importpath = <prefix>/cmd/...`.
+#   exclude third_party
+#       The //third_party/engflow/** BUILD files are hand-written (vendored
+#       proto bindings with hand-tuned proto_library/go_proto_library
+#       pairs). Gazelle must never descend into them — the stub doc.go
+#       files there would otherwise spawn competing go_library targets.
+#   resolve go ...
+#       Point every Go import under //third_party/engflow at the
+#       hand-written go_proto_library target. Without this, gazelle warns
+#       about ambiguity (the generated stubs collide with the proto
+#       bindings) or simply drops the dep.
+# gazelle:prefix github.com/bookingcom/rules_remote_engflow_secure_action
+# gazelle:exclude third_party
+# gazelle:resolve go github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/secret/v1 //third_party/engflow/secret/v1:secret_v1_go_proto
+# gazelle:resolve go github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/type //third_party/engflow/type:compact_digest_go_proto
+
 package_metadata(
     name = "package_metadata",
     purl = purl.bazel(
@@ -35,7 +56,7 @@ bazel_env(
         "buildifier": "@buildifier_prebuilt//:buildifier",
         "gazelle": ":gazelle",
         "go": "@rules_go//go",
-        "pre-commit": "//tools/pre_commit:pre-commit",
+        "pre-commit": "//tools/pre_commit:pre_commit_main",
         "remote_engflow_secure_action": "//cmd/remote_engflow_secure_action:remote_engflow_secure_action",
     },
 )

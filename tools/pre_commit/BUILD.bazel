@@ -1,16 +1,59 @@
-load("@aspect_rules_py//py:defs.bzl", "py_binary")
-load("@pre_commit_deps//:requirements.bzl", "requirement")
+load("@aspect_rules_py//py:defs.bzl", "py_binary", "py_library")
+load("@rules_uv//uv:pip.bzl", "pip_compile")
 
-# Thin wrapper around pre-commit's console-script entry point. We use a
-# tiny shim rather than `py_console_script_binary` so the rule is the
-# aspect_rules_py py_binary the repo standardizes on (mentioned in
-# CONTRIBUTING.md as the way to format Starlark via pre-commit hooks).
-py_binary(
-    name = "pre-commit",
-    srcs = ["pre_commit_main.py"],
-    main = "pre_commit_main.py",
-    visibility = ["//visibility:public"],
-    deps = [requirement("pre-commit")],
+# Managed by `bazel run //:gazelle`. The py_binary / py_library below are
+# regenerated from pre_commit_main.py; the pip_compile, exports_files and
+# gazelle directives are hand-maintained. //:bazel_env exposes the
+# py_binary under PATH as `pre-commit` (the symlink key, not the target
+# name).
+#
+# Gazelle directives:
+#   python_root
+#       Marks this directory as the entry point of a Python tree so
+#       gazelle resolves imports relative to it.
+#   default_visibility
+#       The py_binary needs //visibility:public so //:bazel_env can
+#       reference it. Gazelle's default of __subpackages__ is too narrow.
+#   map_kind
+#       Routes py_binary / py_library to aspect_rules_py's versions
+#       instead of @rules_python's defaults; keeps the whole ruleset on
+#       one py_* implementation.
+#   resolve py pre_commit ...
+#       There is only one external Python import in this package. An
+#       inline resolve is simpler than the modules_mapping +
+#       gazelle_python_manifest machinery for a tree this small; revisit
+#       the manifest approach if the import graph ever grows past a
+#       handful of packages.
+
+# gazelle:python_root
+# gazelle:default_visibility //visibility:public
+# gazelle:map_kind py_binary py_binary @aspect_rules_py//py:defs.bzl
+# gazelle:map_kind py_library py_library @aspect_rules_py//py:defs.bzl
+# gazelle:resolve py pre_commit @pre_commit_deps//pre_commit
+
+package(default_visibility = ["//visibility:public"])
+
+# `bazel run //tools/pre_commit:requirements` regenerates requirements.txt
+# from requirements.in using uv (via rules_uv). Also produces a
+# `requirements_test` diff target so CI catches drift between .in and .txt.
+pip_compile(
+    name = "requirements",
+    requirements_in = "requirements.in",
+    requirements_txt = "requirements.txt",
 )
 
 exports_files(["requirements.txt"])
+
+py_binary(
+    name = "pre_commit_main",
+    srcs = ["pre_commit_main.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pre_commit_deps//pre_commit"],
+)
+
+py_library(
+    name = "pre_commit_main_lib",
+    srcs = ["pre_commit_main.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pre_commit_deps//pre_commit"],
+)

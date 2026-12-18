@@ -97,13 +97,43 @@ func hasAny(s string, needles ...string) bool {
 	return false
 }
 
+// filterSecrets narrows (names, kv) to only the entries listed in requested.
+// When requested is empty, all entries are returned unchanged. Returns an
+// error if any requested secret name is absent from the store.
+func filterSecrets(names []string, kv map[string]string, requested []string) ([]string, map[string]string, error) {
+	if len(requested) == 0 {
+		return names, kv, nil
+	}
+	filtered := make(map[string]string, len(requested))
+	for _, name := range requested {
+		val, ok := kv[name]
+		if !ok {
+			return nil, nil, fmt.Errorf("requested user secret %q not found in secrets file", name)
+		}
+		filtered[name] = val
+	}
+	outNames := make([]string, 0, len(filtered))
+	for n := range filtered {
+		outNames = append(outNames, n)
+	}
+	sort.Strings(outNames)
+	return outNames, filtered, nil
+}
+
 // buildUserSecretsHeader wraps a secrets file into a UserSecrets envelope
 // ready for attachment as `x-engflow-user-secrets-bin` metadata on an
 // Execute call. It uploads the ciphertext to the CAS as a side effect.
 // Returns the marshaled proto message bytes (raw proto bytes, since
 // metadata ending in `-bin` carries binary values).
-func (c *Client) buildUserSecretsHeader(ctx context.Context, path string) ([]byte, []string, error) {
+//
+// If requestedNames is non-empty, only those secrets are included in the
+// envelope and missing names are reported as an error.
+func (c *Client) buildUserSecretsHeader(ctx context.Context, path string, requestedNames []string) ([]byte, []string, error) {
 	names, kv, err := readSecretsFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	names, kv, err = filterSecrets(names, kv, requestedNames)
 	if err != nil {
 		return nil, nil, err
 	}

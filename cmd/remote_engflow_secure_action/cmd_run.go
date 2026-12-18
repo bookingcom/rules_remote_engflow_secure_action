@@ -37,8 +37,9 @@ Common:
 
 Inputs:
   --input=SRC[=DST]              Upload file or directory from local disk (repeatable)
-  --input-file-digest=DST=HASH/SIZE   Reference an existing CAS file blob (repeatable)
-  --input-dir-digest=DST=HASH/SIZE    Reference an existing CAS Directory (repeatable)
+  --input-file-digest=DST=HASH/SIZE       Reference an existing CAS file blob (repeatable)
+  --input-exec-file-digest=DST=HASH/SIZE  Reference an existing executable CAS file blob (repeatable)
+  --input-dir-digest=DST=HASH/SIZE        Reference an existing CAS Directory (repeatable)
 
 Outputs:
   --output=SRC[=DST]         Declare SRC as an output file and download it
@@ -70,12 +71,15 @@ Secrets (see user_secrets.proto in the engflow/secret/v1 vendored tree):
                              metadata header "x-engflow-user-secrets-bin".
                              Values are exposed to the action as env vars
                              server-side. Nothing is persisted on the server.
+  --user-secret-name=NAME    Limit --user-secrets to the named secret(s)
+                             (repeatable). Errors if a requested name is absent.
 
 Dial:
   --insecure                 Plaintext gRPC
   --tls-ca=FILE              Trust this PEM bundle instead of the system roots
   --auth-token-file=FILE     EngFlow JWT, sent as x-engflow-auth-token
   --auth-method=jwt-v0       Value of x-engflow-auth-method (default jwt-v0)
+  --auth-config=FILE         JSON file containing auth/dial flags
   --header=NAME=VALUE        Extra gRPC metadata header (repeatable)
 
 Stdout/stderr of the remote action are streamed live to this tool's stdout
@@ -90,12 +94,13 @@ func cmdRun(ctx context.Context, args []string) error {
 	cf := &clientFlags{}
 	cf.register(fs)
 
-	var envs, platforms, inputs, inputFileDigests, inputDirDigests stringList
-	var outputs, outputDirs, outputDigests stringList
+	var envs, platforms, inputs, inputFileDigests, inputExecFileDigests, inputDirDigests stringList
+	var outputs, outputDirs, outputDigests, userSecretNames stringList
 	fs.Var(&envs, "env", "Environment variable for the action, KEY=VALUE (repeatable)")
 	fs.Var(&platforms, "platform", "Platform property, KEY=VALUE (repeatable)")
 	fs.Var(&inputs, "input", "Local file or directory to upload, SRC[=DST] (repeatable)")
 	fs.Var(&inputFileDigests, "input-file-digest", "Reference existing CAS file, DST=HASH/SIZE (repeatable)")
+	fs.Var(&inputExecFileDigests, "input-exec-file-digest", "Reference existing executable CAS file, DST=HASH/SIZE (repeatable)")
 	fs.Var(&inputDirDigests, "input-dir-digest", "Reference existing CAS directory, DST=HASH/SIZE (repeatable)")
 	fs.Var(&outputs, "output", "Declare an output file and download it, SRC[=DST] (repeatable)")
 	fs.Var(&outputDirs, "output-dir", "Declare an output directory, SRC[=DST] (repeatable; not downloaded)")
@@ -107,6 +112,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	doNotCache := fs.Bool("do-not-cache", false, "Do not cache the action's result")
 	invocationID := fs.String("invocation-id", "", "Tool invocation id surfaced to the server")
 	userSecrets := fs.String("user-secrets", "", "Path to a JSON file mapping NAME -> VALUE of user secrets")
+	fs.Var(&userSecretNames, "user-secret-name", "Limit --user-secrets to this secret name (repeatable)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -119,6 +125,9 @@ func cmdRun(ctx context.Context, args []string) error {
 		return &usageErr{msg: "no command specified after flags"}
 	}
 	if err := cf.validate(); err != nil {
+		return err
+	}
+	if err := cf.applyAuthConfig(fs); err != nil {
 		return err
 	}
 	if err := cf.resolveAuth(); err != nil {
@@ -164,6 +173,15 @@ func cmdRun(ctx context.Context, args []string) error {
 		}
 		if err := in.addFileDigest(dst, Digest{Hash: hash, Size: size}, false); err != nil {
 			return fmt.Errorf("--input-file-digest: %w", err)
+		}
+	}
+	for _, spec := range inputExecFileDigests {
+		dst, hash, size, err := splitDstDigest(spec)
+		if err != nil {
+			return &usageErr{msg: fmt.Sprintf("--input-exec-file-digest: %s", err)}
+		}
+		if err := in.addFileDigest(dst, Digest{Hash: hash, Size: size}, true); err != nil {
+			return fmt.Errorf("--input-exec-file-digest: %w", err)
 		}
 	}
 	for _, spec := range inputDirDigests {
@@ -251,7 +269,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	// ---- User secrets (attached as gRPC metadata on Execute only) ------
 	var execMD metadata.MD
 	if *userSecrets != "" {
-		envelope, names, err := client.buildUserSecretsHeader(ctx, *userSecrets)
+		envelope, names, err := client.buildUserSecretsHeader(ctx, *userSecrets, userSecretNames)
 		if err != nil {
 			return fmt.Errorf("--user-secrets: %w", err)
 		}

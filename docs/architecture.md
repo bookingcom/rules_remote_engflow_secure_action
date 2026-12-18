@@ -109,7 +109,7 @@ sequenceDiagram
 - **Outputs**: Uses `--output-digest=PATH` (never `--output=`), so outputs are
   NOT downloaded locally. Emits `output_digests.tsv` via
   `CasOutputDigestsInfo(manifest, outs, out_dirs)`.
-- **Caching**: Defaults to `do_not_cache = True`.
+- **Caching**: Defaults to `do_not_cache = False` (cached remotely by default).
 
 ### 3. `engflow_download_outputs`
 

@@ -452,8 +452,8 @@ engflow_run_with_user_secrets = rule(
             doc = "Optional working directory relative to the remote action's input root.",
         ),
         "do_not_cache": attr.bool(
-            default = True,
-            doc = "Disable remote action caching (defaults to True for secret-consuming actions).",
+            default = False,
+            doc = "Disable remote action caching (defaults to False).",
         ),
         "_user_secrets_file": attr.label(
             default = Label("//remote_engflow_secure_action:user_secrets_file"),

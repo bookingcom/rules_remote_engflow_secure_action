@@ -65,6 +65,12 @@ def _run_with_user_secrets_test_impl(ctx):
     asserts.true(env, action != None, "Expected EngflowRunWithUserSecrets action")
 
     argv = action.argv
+    asserts.equals(
+        env,
+        "0",
+        argv[12],
+        "do_not_cache must default to False ('0') so the remote action is cached by default: %r" % (argv,),
+    )
     asserts.true(
         env,
         "~/.rules_remote_engflow_secure_action.json" in argv,

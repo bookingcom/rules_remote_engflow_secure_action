@@ -37,7 +37,7 @@ BAZEL_BIN="$(bazel info bazel-bin)"
 mkdir -p release-assets
 for p in "${PLATFORMS[@]}"; do
     asset="release-assets/remote_engflow_secure_action-${TAG}-${p}"
-    cp "${BAZEL_BIN}/cmd/remote_engflow_secure_action/remote_engflow_secure_action_${p}" "$asset"
+    cp "${BAZEL_BIN}/cmd/remote_engflow_secure_action/release_binaries/remote_engflow_secure_action_${p}" "$asset"
     chmod +x "$asset"
 done
 

@@ -23,6 +23,14 @@ label_flag(
     visibility = ["//visibility:public"],
 )
 
+# EngFlow cluster URL (e.g. grpcs://remote.example.com:443) used by the
+# remote_engflow_secure_action macro when rules do not specify cluster_url.
+string_flag(
+    name = "cluster_url",
+    build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
+
 bzl_library(
     name = "defs",
     srcs = ["defs.bzl"],

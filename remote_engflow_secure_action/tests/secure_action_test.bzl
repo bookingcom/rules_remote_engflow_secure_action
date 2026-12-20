@@ -45,6 +45,7 @@ def _upload_inputs_test_impl(ctx):
 
 _EXTRA_TOOLCHAIN = {
     "//command_line_option:extra_toolchains": ["//remote_engflow_secure_action/tests:mock_toolchain"],
+    str(Label("//remote_engflow_secure_action:cluster_url")): "grpcs://engflow.example.com:443",
 }
 
 _upload_inputs_test = analysistest.make(
@@ -146,6 +147,7 @@ _run_with_custom_flags_test = analysistest.make(
     _run_with_custom_flags_test_impl,
     config_settings = {
         "//command_line_option:extra_toolchains": ["//remote_engflow_secure_action/tests:mock_toolchain"],
+        str(Label("//remote_engflow_secure_action:cluster_url")): "grpcs://engflow.example.com:443",
         str(Label("//remote_engflow_secure_action:user_secrets_file")): "~/custom/secrets.json",
         str(Label("//remote_engflow_secure_action:auth_config_file")): "~/custom/auth.json",
     },
@@ -209,7 +211,6 @@ def secure_action_test_suite(name):
         ],
         env = {"MODE": "prod"},
         user_secrets = ["API_TOKEN", "DB_PASS"],
-        cluster_url = "grpcs://engflow.example.com:443",
         tags = ["manual"],
     )
 

@@ -42,6 +42,21 @@ load(":transitions.bzl", "configured_exec_platform_transition")
 
 _TOOLCHAIN_TYPE = "//remote_engflow_secure_action/toolchain:type"
 
+def _runfiles_path(short_path, workspace_name):
+    """Maps a File.short_path to its runfiles-tree-relative path.
+
+    - Main-repo files (short_path = `<pkg>/<name>`) become `<workspace>/<pkg>/<name>`.
+    - External-repo files (short_path = `../<repo>/<pkg>/<name>`) become
+      `<repo>/<pkg>/<name>`.
+
+    This matches Bazel's `$(rlocationpath :label)` expansion, so the REAPI
+    input root can be used as a runfiles tree by tools that call `rlocation`
+    at runtime (sh_binary launchers, go_binary runfiles lookups, …).
+    """
+    if short_path.startswith("../"):
+        return short_path[len("../"):]
+    return workspace_name + "/" + short_path
+
 _UPLOAD_SCRIPT = """\
 set -eu
 
@@ -227,6 +242,8 @@ def _engflow_upload_inputs_impl(ctx):
     toolchain = ctx.toolchains[_TOOLCHAIN_TYPE].info
     manifest = ctx.actions.declare_file(ctx.label.name + ".input_digests.tsv")
 
+    workspace_name = ctx.workspace_name or "_main"
+
     input_files = []
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
@@ -237,7 +254,7 @@ def _engflow_upload_inputs_impl(ctx):
     seen_action_paths = {}
 
     def _add_pair(f):
-        action_path = f.short_path
+        action_path = _runfiles_path(f.short_path, workspace_name)
         if action_path in seen_action_paths:
             return
         seen_action_paths[action_path] = True
@@ -260,7 +277,7 @@ def _engflow_upload_inputs_impl(ctx):
     exec_props = {}
     if ctx.attr.tool:
         tool_exec = ctx.executable.tool
-        tool_exec_path = tool_exec.short_path
+        tool_exec_path = _runfiles_path(tool_exec.short_path, workspace_name)
         _add_pair(tool_exec)
         for f in ctx.attr.tool[DefaultInfo].default_runfiles.files.to_list():
             _add_pair(f)
@@ -379,15 +396,21 @@ def _engflow_run_with_user_secrets_impl(ctx):
     for secret_name in ctx.attr.user_secrets:
         args.add("--user-secret-name=%s" % secret_name)
 
-    # The remote action's input root mirrors Bazel's runfiles tree layout, so
-    # outputs must be declared at `<package>/<name>` (short_path), not at the
-    # bare basename. Otherwise the tool writes outputs where Bazel expects them
-    # (via rlocationpath or working-directory-relative paths) but the server
-    # looks them up at the basename and rejects the action as "path not present
-    # in action result".
-    action_prefix = ctx.label.package + "/" if ctx.label.package else ""
-    prefixed_outs = [action_prefix + p for p in ctx.attr.outs]
-    prefixed_out_dirs = [action_prefix + p for p in ctx.attr.out_dirs]
+    # The remote action's input root mirrors Bazel's runfiles tree, so outputs
+    # are declared at `<workspace>/<package>/<name>` — the same path that
+    # `$(rlocationpath :NAME)` resolves to — so a tool that writes to its
+    # rlocationpath arg also leaves the file where the server (and this
+    # ruleset's downloader) will look for it.
+    workspace_name = ctx.workspace_name or "_main"
+    pkg_short = (ctx.label.package + "/") if ctx.label.package else ""
+    prefixed_outs = [
+        _runfiles_path(pkg_short + p, workspace_name)
+        for p in ctx.attr.outs
+    ]
+    prefixed_out_dirs = [
+        _runfiles_path(pkg_short + p, workspace_name)
+        for p in ctx.attr.out_dirs
+    ]
 
     for out_path in prefixed_outs:
         args.add("--output-digest=%s" % out_path)
@@ -399,26 +422,30 @@ def _engflow_run_with_user_secrets_impl(ctx):
 
     # Prefix with "./" so the remote process wrapper's execvp() treats the
     # tool path as explicit rather than a PATH lookup. Tools whose action
-    # path has no slash (root-package binaries) would otherwise fail with
-    # execvp(name, ...): the action input root is rarely on PATH.
-    tool_exec_path = input_info.tool_executable_path or ctx.executable.tool.short_path
+    # path has no slash (root-package binaries, when runfiles-style paths
+    # would otherwise collapse) would fail with execvp(name, ...): the
+    # action input root is rarely on PATH.
+    tool_exec_path = (
+        input_info.tool_executable_path or
+        _runfiles_path(ctx.executable.tool.short_path, workspace_name)
+    )
     if not tool_exec_path.startswith("./") and not tool_exec_path.startswith("/"):
         tool_exec_path = "./" + tool_exec_path
     args.add(tool_exec_path)
 
     # Expand `$(rlocationpath :NAME)` / `$(rootpath :NAME)` for each NAME
-    # declared in `outs` / `out_dirs`. Those labels are owned by the sibling download
-    # target in the macro expansion, so we can't take them as a `targets` list
-    # for `ctx.expand_location` (that would create an `engflow_run_with_user_secrets`
-    # → `engflow_download_outputs` → `engflow_run_with_user_secrets` cycle). We
-    # know the input-root layout (action paths = short_paths, see _add_pair in
-    # the upload rule), so we can resolve them ourselves from `ctx.label.package`
-    # and `ctx.workspace_name` without going through the sibling target.
-    workspace_name = ctx.workspace_name or "_main"
+    # declared in `outs` / `out_dirs`. Those labels are owned by the sibling
+    # download target in the macro expansion, so we can't take them as a
+    # `targets` list for `ctx.expand_location` (that would create an
+    # engflow_run_with_user_secrets → engflow_download_outputs →
+    # engflow_run_with_user_secrets cycle). We know the input-root layout
+    # (see `_runfiles_path`), so we can resolve them ourselves from
+    # `ctx.label.package` and `ctx.workspace_name` without going through the
+    # sibling target.
     pkg_label = ("//" + ctx.label.package) if ctx.label.package else "//"
     out_subs = {}
-    for name, short in list(zip(ctx.attr.outs, prefixed_outs)) + list(zip(ctx.attr.out_dirs, prefixed_out_dirs)):
-        rloc = workspace_name + "/" + short
+    for name, rloc in list(zip(ctx.attr.outs, prefixed_outs)) + list(zip(ctx.attr.out_dirs, prefixed_out_dirs)):
+        short = pkg_short + name
         for label_form in (":" + name, pkg_label + ":" + name):
             out_subs["$(rlocationpath %s)" % label_form] = rloc
             out_subs["$(rootpath %s)" % label_form] = short
@@ -531,6 +558,8 @@ def _engflow_download_outputs_impl(ctx):
     toolchain = ctx.toolchains[_TOOLCHAIN_TYPE].info
     digest_info = ctx.attr.output_digests[CasOutputDigestsInfo]
 
+    workspace_name = ctx.workspace_name or "_main"
+
     out_files = []
     out_file_map = {}
     out_dir_map = {}
@@ -543,7 +572,7 @@ def _engflow_download_outputs_impl(ctx):
     args.add(digest_info.manifest.path)
 
     for out_file in ctx.outputs.outs:
-        action_path = out_file.short_path
+        action_path = _runfiles_path(out_file.short_path, workspace_name)
         out_files.append(out_file)
         out_file_map[action_path] = out_file
         all_paths.append(action_path)
@@ -553,7 +582,7 @@ def _engflow_download_outputs_impl(ctx):
 
     for dir_name in ctx.attr.out_dir_names:
         out_dir = ctx.actions.declare_directory(dir_name)
-        action_path = out_dir.short_path
+        action_path = _runfiles_path(out_dir.short_path, workspace_name)
         out_files.append(out_dir)
         out_dir_map[action_path] = out_dir
         all_paths.append(action_path)

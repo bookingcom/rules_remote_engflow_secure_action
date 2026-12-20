@@ -13,6 +13,16 @@ string_flag(
     visibility = ["//visibility:public"],
 )
 
+# Written to by configured_exec_platform_transition (private/transitions.bzl)
+# so the rule's hidden `_exec_platform` dep resolves to the user's
+# --platforms / --extra_execution_platforms choice. Never set from the
+# command line.
+label_flag(
+    name = "configured_exec_platform",
+    build_setting_default = "@platforms//host",
+    visibility = ["//visibility:public"],
+)
+
 bzl_library(
     name = "defs",
     srcs = ["defs.bzl"],

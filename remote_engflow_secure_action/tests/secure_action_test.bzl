@@ -92,6 +92,16 @@ def _run_with_user_secrets_test_impl(ctx):
         "--output-digest=remote_engflow_secure_action/tests/result_dir" in argv,
         "outputs must be declared with package-qualified --output-digest: %r" % (argv,),
     )
+    asserts.true(
+        env,
+        "--out=_main/remote_engflow_secure_action/tests/result.txt" in argv,
+        "$(rlocationpath :result.txt) must expand to <workspace>/<package>/<name>: %r" % (argv,),
+    )
+    asserts.true(
+        env,
+        "--outdir=remote_engflow_secure_action/tests/result_dir" in argv,
+        "$(rootpath :result_dir) must expand to <package>/<name>: %r" % (argv,),
+    )
     for a in argv:
         asserts.false(
             env,
@@ -189,7 +199,11 @@ def secure_action_test_suite(name):
         srcs = ["mock_input.txt", ":sample_symlink"],
         outs = ["result.txt"],
         out_dirs = ["result_dir"],
-        args = ["--flag"],
+        args = [
+            "--flag",
+            "--out=$(rlocationpath :result.txt)",
+            "--outdir=$(rootpath :result_dir)",
+        ],
         env = {"MODE": "prod"},
         user_secrets = ["API_TOKEN", "DB_PASS"],
         cluster_url = "grpcs://engflow.example.com:443",

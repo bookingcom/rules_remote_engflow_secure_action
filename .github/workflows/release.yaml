@@ -19,21 +19,114 @@ permissions:
   attestations: write
   contents: write
 jobs:
+  # Inlined from bazel-contrib/.github/.github/workflows/release_ruleset.yaml@v7.7.0
+  # because upstream still uses actions/checkout@v6, which fails on SHA-256 repos.
+  build:
+    outputs:
+      release-files-artifact-id: ${{ steps.upload-release-files.outputs.artifact-id }}
+      release-notes-artifact-id: ${{ steps.upload-release-notes.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ inputs.tag_name || github.ref_name }}
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          disk-cache: true
+          external-cache: true
+          repository-cache: true
+      - name: Test
+        run: bazel test //... --disk_cache=~/.cache/bazel-disk-cache --repository_cache=~/.cache/bazel-repository-cache
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - name: Build release artifacts and prepare release notes
+        run: |
+          if [ ! -f ".github/workflows/release_prep.sh" ]; then
+            echo "ERROR: create a .github/workflows/release_prep.sh script"
+            exit 1
+          fi
+          .github/workflows/release_prep.sh ${{ inputs.tag_name || github.ref_name }} > release_notes.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: upload-release-files
+        with:
+          name: release_files
+          path: |
+            rules_remote_engflow_secure_action-*.tar.gz
+            release-assets/remote_engflow_secure_action-*
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: upload-release-notes
+        with:
+          name: release_notes
+          path: release_notes.txt
+  attest:
+    needs: build
+    outputs:
+      attestations-artifact-id: ${{ steps.upload-attestations.outputs.artifact-id }}
+    permissions:
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.release-files-artifact-id }}
+          path: release_files
+      - name: Attest release files
+        id: attest_release
+        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        with:
+          subject-path: release_files/**/*
+      - name: Write release archive attestations into into.jsonl
+        id: write_release_archive_attestation
+        run: |
+          RELEASE_ARCHIVE_REGEX="(\.zip|\.jar|\.war|\.aar|\.tar|\.tar\.gz|\.tgz|\.tar\.xz|\.txz|\.tar\.xzt|\.tzst|\.tar\.zst|\.tar\.bz2|\.ar|\.deb)$"
+
+          ATTESTATIONS_DIR=$(mktemp --directory)
+          for filename in $(find release_files/ -type f -printf "%f\n"); do
+            if [[ "${filename}" =~ $RELEASE_ARCHIVE_REGEX ]]; then
+                ATTESTATION_FILE="$(basename "${filename}").into.jsonl"
+                echo "Writing attestation to ${ATTESTATION_FILE}"
+                cat ${{ steps.attest_release.outputs.bundle-path }} | jq --compact-output > "${ATTESTATIONS_DIR}/${ATTESTATION_FILE}"
+            fi
+          done
+          echo "release_archive_attestations_dir=${ATTESTATIONS_DIR}" >> $GITHUB_OUTPUT
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: upload-attestations
+        with:
+          name: attestations
+          path: ${{ steps.write_release_archive_attestation.outputs.release_archive_attestations_dir }}/*
   release:
-    # https://github.com/bazel-contrib/.github/blob/master/.github/workflows/release_ruleset.yaml
-    uses: bazel-contrib/.github/.github/workflows/release_ruleset.yaml@v7.7.0
-    with:
-      release_files: |
-        rules_remote_engflow_secure_action-*.tar.gz
-        release-assets/remote_engflow_secure_action-*
-      prerelease: false
-      # Open the release as a draft to support immutable GitHub releases.
-      # Attestations will be uploaded to the draft in publish.yaml.
-      # See:
-      #   https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases.
-      #   https://github.com/bazel-contrib/publish-to-bcr#immutable-releases
-      draft: true
-      tag_name: ${{ inputs.tag_name || github.ref_name }}
+    needs: [build, attest]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.release-files-artifact-id }}
+          path: release_files
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.release-notes-artifact-id }}
+          path: release_notes
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.attest.outputs.attestations-artifact-id }}
+          path: attestations
+      - name: Release
+        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
+        with:
+          prerelease: false
+          # Open the release as a draft to support immutable GitHub releases.
+          # Attestations will be uploaded to the draft in publish.yaml.
+          draft: true
+          generate_release_notes: true
+          body_path: release_notes/release_notes.txt
+          fail_on_unmatched_files: true
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          files: |
+            release_files/**/*
+            attestations/*
   publish:
     needs: release
     uses: ./.github/workflows/publish.yaml

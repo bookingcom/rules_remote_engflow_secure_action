@@ -27,6 +27,11 @@ common --lockfile_mode=error
 
 common --repo_env=DO_NOT_TRACK=1
 
+# Use prebuilt protoc toolchains instead of building protobuf from source.
+# --incompatible_enable_proto_toolchain_resolution is required before Bazel 9.
+common --incompatible_enable_proto_toolchain_resolution
+common --@protobuf//bazel/toolchains:prefer_prebuilt_protoc=true
+
 # Load any settings specific to the current user.
 # .bazelrc.user should appear in .gitignore so that settings are not shared with team members
 # This needs to be last statement in this

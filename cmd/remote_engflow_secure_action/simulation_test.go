@@ -461,8 +461,8 @@ func TestFullThreeStepSimulation(t *testing.T) {
 	}
 
 	// Verify only requested secret was encrypted and sent.
-	if srv.lastSecrets != "API_KEY=s3cr3t\n" {
-		t.Errorf("decrypted user secrets = %q, want %q", srv.lastSecrets, "API_KEY=s3cr3t\n")
+	if srv.lastSecrets != "API_KEY=s3cr3t\x00" {
+		t.Errorf("decrypted user secrets = %q, want %q", srv.lastSecrets, "API_KEY=s3cr3t\x00")
 	}
 
 	// Verify platform property from exec_properties.

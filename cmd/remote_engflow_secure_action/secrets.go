@@ -30,12 +30,13 @@ import (
 //     the Execute RPC — see client.execute() for the attachment.
 //
 // Note on the plaintext format: EngFlow's public proto does not define the
-// plaintext encoding. This client writes newline-delimited `NAME=VALUE`
-// lines (UTF-8), which matches the common "env file" convention and the
-// documented end-state (secrets surface as action env vars). If a given
-// EngFlow server expects a different format (e.g. a protobuf map or JSON),
-// edit marshalUserSecretsPlaintext — it is the only place that needs to
-// change.
+// plaintext encoding. This client writes NUL-terminated `NAME=VALUE` entries
+// (UTF-8) — the server surfaces them as action env vars, and rejects a
+// trailing byte that isn't NUL ("user secret plaintext not NUL-terminated").
+// NUL as the separator lets values carry newlines unchanged, which `\n`
+// couldn't. If a given EngFlow server expects a different format (e.g. a
+// protobuf map or JSON), edit marshalUserSecretsPlaintext — it is the only
+// place that needs to change.
 
 // readSecretsFile reads a JSON object mapping secret name to secret value
 // from disk. Returned names are sorted for stable output and a stable
@@ -69,32 +70,27 @@ func readSecretsFile(path string) ([]string, map[string]string, error) {
 }
 
 // marshalUserSecretsPlaintext serializes the name/value map into the blob
-// the server will decrypt and parse. Uses dotenv-style NAME=VALUE lines.
-// See the file-level doc for the format caveat.
+// the server will decrypt and parse. Uses NUL-terminated NAME=VALUE entries;
+// see the file-level doc for the format caveat.
 func marshalUserSecretsPlaintext(names []string, kv map[string]string) ([]byte, error) {
 	var buf bytes.Buffer
 	for _, n := range names {
 		v := kv[n]
-		// Fail fast on values that would break the line-oriented format —
-		// these would silently truncate otherwise.
-		if hasAny(v, "\n", "\r", "\x00") {
-			return nil, fmt.Errorf("secret %q contains newline or NUL; the dotenv-style plaintext format cannot encode it (see secrets.go)", n)
+		// NUL is the entry terminator — a value containing it would split
+		// into two entries and silently corrupt the stream. Names with '='
+		// would make the server split the pair at the wrong byte.
+		if bytes.ContainsRune([]byte(v), 0) {
+			return nil, fmt.Errorf("secret %q contains NUL; the plaintext format uses NUL as the entry terminator and cannot encode it (see secrets.go)", n)
+		}
+		if bytes.ContainsRune([]byte(n), '=') {
+			return nil, fmt.Errorf("secret name %q contains '='; the plaintext format uses '=' to split NAME from VALUE (see secrets.go)", n)
 		}
 		buf.WriteString(n)
 		buf.WriteByte('=')
 		buf.WriteString(v)
-		buf.WriteByte('\n')
+		buf.WriteByte(0)
 	}
 	return buf.Bytes(), nil
-}
-
-func hasAny(s string, needles ...string) bool {
-	for _, n := range needles {
-		if bytes.Contains([]byte(s), []byte(n)) {
-			return true
-		}
-	}
-	return false
 }
 
 // filterSecrets narrows (names, kv) to only the entries listed in requested.

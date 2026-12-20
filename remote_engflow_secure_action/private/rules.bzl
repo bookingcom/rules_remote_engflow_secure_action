@@ -15,7 +15,11 @@ Step 2 (`engflow_run_with_user_secrets`):
     they are resolved only by the remote_engflow_secure_action tool (never
     read or expanded by Bazel; the tool handles ~, $HOME, and ${HOME}), and
     schedules a remote `run` with `--output-digest` (no local download).
-    Produces an output digest manifest.
+    Produces an output digest manifest. `$(rlocationpath :NAME)` and
+    `$(rootpath :NAME)` references in `args` are expanded to the remote
+    action's input-root layout for NAMEEs declared in `outs`/`out_dirs`;
+    other location-style refs (e.g. to `tool`) are expanded via
+    `bazel_lib`'s `expand_locations`.
 
 Step 3 (`engflow_download_outputs`):
     Runs remotely on the EngFlow cluster (same `ENGFLOW_RPC_CREDENTIALS`
@@ -24,6 +28,7 @@ Step 3 (`engflow_download_outputs`):
     and exposes them through both `DefaultInfo` and `RemoteOutputsDirectoryInfo`.
 """
 
+load("@bazel_lib//lib:expand_make_vars.bzl", "expand_locations")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load(":aspect.bzl", "exec_properties_aspect", "platform_info_aspect")
 load(
@@ -391,9 +396,43 @@ def _engflow_run_with_user_secrets_impl(ctx):
         args.add("--output-digest=%s" % dir_path)
 
     args.add("--")
+
+    # Prefix with "./" so the remote process wrapper's execvp() treats the
+    # tool path as explicit rather than a PATH lookup. Tools whose action
+    # path has no slash (root-package binaries) would otherwise fail with
+    # execvp(name, ...): the action input root is rarely on PATH.
     tool_exec_path = input_info.tool_executable_path or ctx.executable.tool.short_path
+    if not tool_exec_path.startswith("./") and not tool_exec_path.startswith("/"):
+        tool_exec_path = "./" + tool_exec_path
     args.add(tool_exec_path)
+
+    # Expand `$(rlocationpath :NAME)` / `$(rootpath :NAME)` for each NAME
+    # declared in `outs` / `out_dirs`. Those labels are owned by the sibling download
+    # target in the macro expansion, so we can't take them as a `targets` list
+    # for `ctx.expand_location` (that would create an `engflow_run_with_user_secrets`
+    # → `engflow_download_outputs` → `engflow_run_with_user_secrets` cycle). We
+    # know the input-root layout (action paths = short_paths, see _add_pair in
+    # the upload rule), so we can resolve them ourselves from `ctx.label.package`
+    # and `ctx.workspace_name` without going through the sibling target.
+    workspace_name = ctx.workspace_name or "_main"
+    pkg_label = ("//" + ctx.label.package) if ctx.label.package else "//"
+    out_subs = {}
+    for name, short in list(zip(ctx.attr.outs, prefixed_outs)) + list(zip(ctx.attr.out_dirs, prefixed_out_dirs)):
+        rloc = workspace_name + "/" + short
+        for label_form in (":" + name, pkg_label + ":" + name):
+            out_subs["$(rlocationpath %s)" % label_form] = rloc
+            out_subs["$(rootpath %s)" % label_form] = short
+            out_subs["$(location %s)" % label_form] = short
+
+    # Remaining location-style refs (e.g. to the `tool` target) are expanded
+    # by `bazel_lib`'s `expand_locations`, which wraps `ctx.expand_location`
+    # and supports $(rlocationpath), $(rootpath) and $(execpath) against any
+    # target passed in `targets`.
+    expand_targets = [ctx.attr.tool]
     for a in ctx.attr.args:
+        for pattern, value in out_subs.items():
+            a = a.replace(pattern, value)
+        a = expand_locations(ctx, a, targets = expand_targets)
         args.add(a)
 
     ctx.actions.run_shell(

@@ -48,7 +48,8 @@ on:
         description: The git tag identifying the release the publish to a Bazel registry.
         type: string
       registry_fork:
-        required: true
+        required: false
+        default: bookingcom/bazel-central-registry
         description: The Bazel registry fork to push to when opening up a pull request, e.g. "mycompany/bazel-central-registry"
         type: string
       registry:

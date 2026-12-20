@@ -1,3 +1,4 @@
+load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@rules_go//go:def.bzl", "go_binary", "go_cross_binary", "go_library", "go_test")
 
 # Managed by `bazel run //:gazelle`. Keep attributes alphabetized and the
@@ -58,9 +59,22 @@ _CROSS_PLATFORMS = {
     for platform, platform_label in _CROSS_PLATFORMS.items()
 ]
 
+# Collect all cross-compiled binaries into a single bazel-bin directory so
+# release_prep.sh doesn't need to know transition-specific output paths.
+[
+    copy_file(
+        name = "release_binary_{}".format(p),
+        src = ":remote_engflow_secure_action_{}".format(p),
+        out = "release_binaries/remote_engflow_secure_action_{}".format(p),
+        is_executable = True,
+        visibility = ["//visibility:public"],
+    )
+    for p in _CROSS_PLATFORMS.keys()
+]
+
 filegroup(
     name = "release_binaries",
-    srcs = [":remote_engflow_secure_action_{}".format(p) for p in _CROSS_PLATFORMS.keys()],
+    srcs = [":release_binary_{}".format(p) for p in _CROSS_PLATFORMS.keys()],
     visibility = ["//visibility:public"],
 )
 

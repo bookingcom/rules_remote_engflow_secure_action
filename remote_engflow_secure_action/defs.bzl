@@ -30,7 +30,6 @@ def remote_engflow_secure_action(
         name,
         tool,
         user_secrets,
-        cluster_url,
         srcs = [],
         outs = [],
         out_dirs = [],
@@ -69,7 +68,6 @@ def remote_engflow_secure_action(
             `bazel_lib`'s `run_binary`).
         user_secrets: List of secret names from the local JSON secrets store to
             expose as environment variables in the remote action.
-        cluster_url: EngFlow cluster URL (e.g. `grpcs://remote.example.com:443`).
         srcs: Optional list of input labels (files, directories, runnables) to
             make available to the remote action.
         outs: Optional list of output file paths produced by `tool`.
@@ -98,7 +96,6 @@ def remote_engflow_secure_action(
         name = upload_name,
         srcs = srcs,
         tool = tool,
-        cluster_url = cluster_url,
         instance = instance,
         exec_properties = remote_exec_props,
         tags = tags,
@@ -109,7 +106,6 @@ def remote_engflow_secure_action(
         name = run_name,
         tool = tool,
         input_digests = ":" + upload_name,
-        cluster_url = cluster_url,
         instance = instance,
         user_secrets = user_secrets,
         args = args,
@@ -127,7 +123,6 @@ def remote_engflow_secure_action(
         output_digests = ":" + run_name,
         outs = outs,
         out_dir_names = out_dirs,
-        cluster_url = cluster_url,
         instance = instance,
         exec_properties = remote_exec_props,
         tags = tags,

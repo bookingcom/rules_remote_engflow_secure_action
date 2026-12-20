@@ -42,6 +42,17 @@ load(":transitions.bzl", "configured_exec_platform_transition")
 
 _TOOLCHAIN_TYPE = "//remote_engflow_secure_action/toolchain:type"
 
+def _resolve_cluster_url(ctx):
+    if ctx.attr.cluster_url:
+        return ctx.attr.cluster_url
+    val = ctx.attr._cluster_url[BuildSettingInfo].value
+    if not val:
+        fail(
+            "%s: --//remote_engflow_secure_action:cluster_url is not set. " % ctx.label +
+            "Pass --//remote_engflow_secure_action:cluster_url=grpcs://<cluster>:443.",
+        )
+    return val
+
 def _runfiles_path(short_path, workspace_name):
     """Maps a File.short_path to its runfiles-tree-relative path.
 
@@ -247,7 +258,7 @@ def _engflow_upload_inputs_impl(ctx):
     input_files = []
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
-    args.add(ctx.attr.cluster_url)
+    args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(manifest.path)
 
@@ -326,12 +337,15 @@ engflow_upload_inputs = rule(
             doc = "Optional runnable target whose executable and runfiles are also uploaded.",
         ),
         "cluster_url": attr.string(
-            mandatory = True,
-            doc = "EngFlow cluster URL (e.g. grpcs://remote.example.com:443).",
+            default = "",
+            doc = "Optional EngFlow cluster URL override (defaults to --remote_executor).",
         ),
         "instance": attr.string(
             default = "",
             doc = "Optional REAPI instance_name.",
+        ),
+        "_cluster_url": attr.label(
+            default = Label("//remote_engflow_secure_action:cluster_url"),
         ),
     },
     toolchains = [_TOOLCHAIN_TYPE],
@@ -378,7 +392,7 @@ def _engflow_run_with_user_secrets_impl(ctx):
 
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
-    args.add(ctx.attr.cluster_url)
+    args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(input_info.manifest.path)
     args.add(output_manifest.path)
@@ -501,8 +515,8 @@ engflow_run_with_user_secrets = rule(
             doc = "Output of engflow_upload_inputs providing the CAS input digest manifest.",
         ),
         "cluster_url": attr.string(
-            mandatory = True,
-            doc = "EngFlow cluster URL (e.g. grpcs://remote.example.com:443).",
+            default = "",
+            doc = "Optional EngFlow cluster URL override (defaults to --remote_executor).",
         ),
         "instance": attr.string(
             default = "",
@@ -511,6 +525,9 @@ engflow_run_with_user_secrets = rule(
         "user_secrets": attr.string_list(
             mandatory = True,
             doc = "Names of user secrets from the local secrets store to expose in the remote action.",
+        ),
+        "_cluster_url": attr.label(
+            default = Label("//remote_engflow_secure_action:cluster_url"),
         ),
         "args": attr.string_list(
             default = [],
@@ -567,7 +584,7 @@ def _engflow_download_outputs_impl(ctx):
 
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
-    args.add(ctx.attr.cluster_url)
+    args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(digest_info.manifest.path)
 
@@ -627,12 +644,15 @@ engflow_download_outputs = rule(
             doc = "Output directory names (declared as tree artifacts) to download from CAS.",
         ),
         "cluster_url": attr.string(
-            mandatory = True,
-            doc = "EngFlow cluster URL (e.g. grpcs://remote.example.com:443).",
+            default = "",
+            doc = "Optional EngFlow cluster URL override (defaults to --remote_executor).",
         ),
         "instance": attr.string(
             default = "",
             doc = "Optional REAPI instance_name.",
+        ),
+        "_cluster_url": attr.label(
+            default = Label("//remote_engflow_secure_action:cluster_url"),
         ),
     },
     toolchains = [_TOOLCHAIN_TYPE],

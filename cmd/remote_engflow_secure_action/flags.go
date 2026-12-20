@@ -6,8 +6,61 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 )
+
+// expandHome resolves a leading ~, ~/, $HOME, $HOME/, ${HOME}, or ${HOME}/
+// in path to the user's home directory. Other paths are returned unchanged.
+// Centralizing this in Go lets the Starlark wrapper pass flag values
+// through verbatim instead of trying to tilde-expand inside a shell action
+// where $HOME is typically stripped.
+func expandHome(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	var rest string
+	switch {
+	case path == "~":
+	case strings.HasPrefix(path, "~/"):
+		rest = path[2:]
+	case path == "$HOME":
+	case strings.HasPrefix(path, "$HOME/"):
+		rest = path[len("$HOME/"):]
+	case path == "${HOME}":
+	case strings.HasPrefix(path, "${HOME}/"):
+		rest = path[len("${HOME}/"):]
+	default:
+		return path, nil
+	}
+	home, err := userHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolving home directory for %q: %w", path, err)
+	}
+	if rest == "" {
+		return home, nil
+	}
+	return filepath.Join(home, rest), nil
+}
+
+// userHomeDir returns the user's home directory, preferring $HOME and
+// falling back to the passwd database. The fallback matters when the tool
+// runs inside a Bazel action, where $HOME is stripped from the env unless
+// the caller added `--action_env=HOME` to their bazelrc.
+func userHomeDir() (string, error) {
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return h, nil
+	}
+	u, err := user.Current()
+	if err != nil {
+		return "", fmt.Errorf("$HOME not set and passwd lookup failed: %w", err)
+	}
+	if u.HomeDir == "" {
+		return "", fmt.Errorf("$HOME not set and passwd entry has no home directory")
+	}
+	return u.HomeDir, nil
+}
 
 // stringList is a flag.Value for repeatable string flags. Order of insertion
 // is preserved so --input and --output paths stay stable across runs.
@@ -118,6 +171,11 @@ func (c *clientFlags) applyAuthConfig(fs *flag.FlagSet) error {
 	if c.AuthConfig == "" {
 		return nil
 	}
+	expanded, err := expandHome(c.AuthConfig)
+	if err != nil {
+		return fmt.Errorf("--auth-config: %w", err)
+	}
+	c.AuthConfig = expanded
 	data, err := os.ReadFile(c.AuthConfig)
 	if err != nil {
 		return fmt.Errorf("--auth-config: %w", err)
@@ -149,11 +207,25 @@ func (c *clientFlags) applyAuthConfig(fs *flag.FlagSet) error {
 	return nil
 }
 
-// resolveAuth reads AuthTokenFile into AuthToken. Call after fs.Parse.
+// resolveAuth expands ~/ in AuthTokenFile and TLSCA (values may come from
+// either CLI flags or --auth-config JSON, both of which can be home-relative)
+// and reads AuthTokenFile into AuthToken. Call after fs.Parse.
 func (c *clientFlags) resolveAuth() error {
+	if c.TLSCA != "" {
+		expanded, err := expandHome(c.TLSCA)
+		if err != nil {
+			return fmt.Errorf("--tls-ca: %w", err)
+		}
+		c.TLSCA = expanded
+	}
 	if c.AuthTokenFile == "" {
 		return nil
 	}
+	expanded, err := expandHome(c.AuthTokenFile)
+	if err != nil {
+		return fmt.Errorf("--auth-token-file: %w", err)
+	}
+	c.AuthTokenFile = expanded
 	data, err := readFileTrimmed(c.AuthTokenFile)
 	if err != nil {
 		return fmt.Errorf("--auth-token-file: %w", err)

@@ -12,9 +12,10 @@ Step 2 (`engflow_run_with_user_secrets`):
     "no-sandbox": "1"}`. Reads the input digest manifest from step 1, extracts
     `exec_properties` from the runnable target via `exec_properties_aspect`,
     passes the user-secrets store path and auth-config JSON path verbatim so
-    they are shell-expanded only inside the action (never read or expanded by
-    Bazel), and schedules a remote `run` with `--output-digest` (no local
-    download). Produces an output digest manifest.
+    they are resolved only by the remote_engflow_secure_action tool (never
+    read or expanded by Bazel; the tool handles ~, $HOME, and ${HOME}), and
+    schedules a remote `run` with `--output-digest` (no local download).
+    Produces an output digest manifest.
 
 Step 3 (`engflow_download_outputs`):
     Runs remotely on the EngFlow cluster (same `ENGFLOW_RPC_CREDENTIALS`
@@ -90,26 +91,16 @@ CLUSTER_URL="$2"
 INSTANCE="$3"
 INPUT_MANIFEST="$4"
 OUTPUT_MANIFEST="$5"
-RAW_SECRETS_FILE="$6"
-RAW_AUTH_CONFIG="$7"
+SECRETS_FILE="$6"
+AUTH_CONFIG="$7"
 WORK_DIR="$8"
 DO_NOT_CACHE="$9"
 shift 9
 
-expand_path() {
-    case "$1" in
-        "~") printf '%s\\n' "${HOME:-~}" ;;
-        "~/"*) printf '%s/%s\\n' "${HOME:-~}" "${1#~/}" ;;
-        '$HOME') printf '%s\\n' "${HOME:-\\$HOME}" ;;
-        '$HOME/'*) printf '%s/%s\\n' "${HOME:-\\$HOME}" "${1#\\$HOME/}" ;;
-        '${HOME}') printf '%s\\n' "${HOME:-\\${HOME}}" ;;
-        '${HOME}/'*) printf '%s/%s\\n' "${HOME:-\\${HOME}}" "${1#\\${HOME}/}" ;;
-        *) printf '%s\\n' "$1" ;;
-    esac
-}
-
-SECRETS_FILE="$(expand_path "$RAW_SECRETS_FILE")"
-AUTH_CONFIG="$(expand_path "$RAW_AUTH_CONFIG")"
+# $SECRETS_FILE and $AUTH_CONFIG are passed through to the tool verbatim; the
+# tool resolves ~, $HOME, and ${HOME} via os.UserHomeDir(). Keeping path
+# expansion out of this shell avoids relying on $HOME being present in the
+# action env (Bazel strips it for hermeticity).
 
 OLD_UMASK="$(umask)"
 umask 077

@@ -280,7 +280,11 @@ func cmdRun(ctx context.Context, args []string) error {
 	// ---- User secrets (attached as gRPC metadata on Execute only) ------
 	var execMD metadata.MD
 	if *userSecrets != "" {
-		envelope, names, err := client.buildUserSecretsHeader(ctx, *userSecrets, userSecretNames)
+		expanded, err := expandHome(*userSecrets)
+		if err != nil {
+			return fmt.Errorf("--user-secrets: %w", err)
+		}
+		envelope, names, err := client.buildUserSecretsHeader(ctx, expanded, userSecretNames)
 		if err != nil {
 			return fmt.Errorf("--user-secrets: %w", err)
 		}

@@ -58,8 +58,8 @@ def _run_with_user_secrets_test_impl(ctx):
 
     asserts.true(env, CasOutputDigestsInfo in target, "Expected CasOutputDigestsInfo provider")
     out_info = target[CasOutputDigestsInfo]
-    asserts.equals(env, ["result.txt"], out_info.outs)
-    asserts.equals(env, ["result_dir"], out_info.out_dirs)
+    asserts.equals(env, ["remote_engflow_secure_action/tests/result.txt"], out_info.outs)
+    asserts.equals(env, ["remote_engflow_secure_action/tests/result_dir"], out_info.out_dirs)
 
     action = _find_action(target.actions, "EngflowRunWithUserSecrets")
     asserts.true(env, action != None, "Expected EngflowRunWithUserSecrets action")
@@ -88,8 +88,9 @@ def _run_with_user_secrets_test_impl(ctx):
     )
     asserts.true(
         env,
-        "--output-digest=result.txt" in argv and "--output-digest=result_dir" in argv,
-        "outputs must be declared with --output-digest: %r" % (argv,),
+        "--output-digest=remote_engflow_secure_action/tests/result.txt" in argv and
+        "--output-digest=remote_engflow_secure_action/tests/result_dir" in argv,
+        "outputs must be declared with package-qualified --output-digest: %r" % (argv,),
     )
     for a in argv:
         asserts.false(
@@ -146,9 +147,21 @@ def _download_outputs_test_impl(ctx):
 
     asserts.true(env, RemoteOutputsDirectoryInfo in target, "Expected RemoteOutputsDirectoryInfo provider")
     dir_info = target[RemoteOutputsDirectoryInfo]
-    asserts.equals(env, ["result.txt", "result_dir"], dir_info.paths)
-    asserts.true(env, "result.txt" in dir_info.outs, "Expected result.txt in outs map")
-    asserts.true(env, "result_dir" in dir_info.out_dirs, "Expected result_dir in out_dirs map")
+    asserts.equals(
+        env,
+        ["remote_engflow_secure_action/tests/result.txt", "remote_engflow_secure_action/tests/result_dir"],
+        dir_info.paths,
+    )
+    asserts.true(
+        env,
+        "remote_engflow_secure_action/tests/result.txt" in dir_info.outs,
+        "Expected package-qualified result.txt in outs map: %r" % (dir_info.outs,),
+    )
+    asserts.true(
+        env,
+        "remote_engflow_secure_action/tests/result_dir" in dir_info.out_dirs,
+        "Expected package-qualified result_dir in out_dirs map: %r" % (dir_info.out_dirs,),
+    )
 
     action = _find_action(target.actions, "EngflowDownloadOutputs")
     asserts.true(env, action != None, "Expected EngflowDownloadOutputs action")

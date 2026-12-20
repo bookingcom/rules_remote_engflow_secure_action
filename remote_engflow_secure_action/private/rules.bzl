@@ -374,10 +374,20 @@ def _engflow_run_with_user_secrets_impl(ctx):
     for secret_name in ctx.attr.user_secrets:
         args.add("--user-secret-name=%s" % secret_name)
 
-    for out_path in ctx.attr.outs:
+    # The remote action's input root mirrors Bazel's runfiles tree layout, so
+    # outputs must be declared at `<package>/<name>` (short_path), not at the
+    # bare basename. Otherwise the tool writes outputs where Bazel expects them
+    # (via rlocationpath or working-directory-relative paths) but the server
+    # looks them up at the basename and rejects the action as "path not present
+    # in action result".
+    action_prefix = ctx.label.package + "/" if ctx.label.package else ""
+    prefixed_outs = [action_prefix + p for p in ctx.attr.outs]
+    prefixed_out_dirs = [action_prefix + p for p in ctx.attr.out_dirs]
+
+    for out_path in prefixed_outs:
         args.add("--output-digest=%s" % out_path)
 
-    for dir_path in ctx.attr.out_dirs:
+    for dir_path in prefixed_out_dirs:
         args.add("--output-digest=%s" % dir_path)
 
     args.add("--")
@@ -403,8 +413,8 @@ def _engflow_run_with_user_secrets_impl(ctx):
         DefaultInfo(files = depset([output_manifest])),
         CasOutputDigestsInfo(
             manifest = output_manifest,
-            outs = list(ctx.attr.outs),
-            out_dirs = list(ctx.attr.out_dirs),
+            outs = prefixed_outs,
+            out_dirs = prefixed_out_dirs,
         ),
     ]
 
@@ -494,7 +504,7 @@ def _engflow_download_outputs_impl(ctx):
     args.add(digest_info.manifest.path)
 
     for out_file in ctx.outputs.outs:
-        action_path = _relative_action_path(ctx.label.package, out_file)
+        action_path = out_file.short_path
         out_files.append(out_file)
         out_file_map[action_path] = out_file
         all_paths.append(action_path)
@@ -504,11 +514,12 @@ def _engflow_download_outputs_impl(ctx):
 
     for dir_name in ctx.attr.out_dir_names:
         out_dir = ctx.actions.declare_directory(dir_name)
+        action_path = out_dir.short_path
         out_files.append(out_dir)
-        out_dir_map[dir_name] = out_dir
-        all_paths.append(dir_name)
+        out_dir_map[action_path] = out_dir
+        all_paths.append(action_path)
         args.add("dir")
-        args.add(dir_name)
+        args.add(action_path)
         args.add(out_dir.path)
 
     ctx.actions.run_shell(
@@ -530,13 +541,6 @@ def _engflow_download_outputs_impl(ctx):
             paths = all_paths,
         ),
     ]
-
-def _relative_action_path(package, f):
-    """Returns f's path relative to its declaring package (matching macro outs)."""
-    prefix = package + "/" if package else ""
-    if f.short_path.startswith(prefix):
-        return f.short_path[len(prefix):]
-    return f.short_path
 
 engflow_download_outputs = rule(
     implementation = _engflow_download_outputs_impl,

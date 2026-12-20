@@ -58,8 +58,8 @@ def _run_with_user_secrets_test_impl(ctx):
 
     asserts.true(env, CasOutputDigestsInfo in target, "Expected CasOutputDigestsInfo provider")
     out_info = target[CasOutputDigestsInfo]
-    asserts.equals(env, ["remote_engflow_secure_action/tests/result.txt"], out_info.outs)
-    asserts.equals(env, ["remote_engflow_secure_action/tests/result_dir"], out_info.out_dirs)
+    asserts.equals(env, ["_main/remote_engflow_secure_action/tests/result.txt"], out_info.outs)
+    asserts.equals(env, ["_main/remote_engflow_secure_action/tests/result_dir"], out_info.out_dirs)
 
     action = _find_action(target.actions, "EngflowRunWithUserSecrets")
     asserts.true(env, action != None, "Expected EngflowRunWithUserSecrets action")
@@ -88,9 +88,9 @@ def _run_with_user_secrets_test_impl(ctx):
     )
     asserts.true(
         env,
-        "--output-digest=remote_engflow_secure_action/tests/result.txt" in argv and
-        "--output-digest=remote_engflow_secure_action/tests/result_dir" in argv,
-        "outputs must be declared with package-qualified --output-digest: %r" % (argv,),
+        "--output-digest=_main/remote_engflow_secure_action/tests/result.txt" in argv and
+        "--output-digest=_main/remote_engflow_secure_action/tests/result_dir" in argv,
+        "outputs must be declared with runfiles-style --output-digest: %r" % (argv,),
     )
     asserts.true(
         env,
@@ -159,18 +159,21 @@ def _download_outputs_test_impl(ctx):
     dir_info = target[RemoteOutputsDirectoryInfo]
     asserts.equals(
         env,
-        ["remote_engflow_secure_action/tests/result.txt", "remote_engflow_secure_action/tests/result_dir"],
+        [
+            "_main/remote_engflow_secure_action/tests/result.txt",
+            "_main/remote_engflow_secure_action/tests/result_dir",
+        ],
         dir_info.paths,
     )
     asserts.true(
         env,
-        "remote_engflow_secure_action/tests/result.txt" in dir_info.outs,
-        "Expected package-qualified result.txt in outs map: %r" % (dir_info.outs,),
+        "_main/remote_engflow_secure_action/tests/result.txt" in dir_info.outs,
+        "Expected runfiles-style result.txt in outs map: %r" % (dir_info.outs,),
     )
     asserts.true(
         env,
-        "remote_engflow_secure_action/tests/result_dir" in dir_info.out_dirs,
-        "Expected package-qualified result_dir in out_dirs map: %r" % (dir_info.out_dirs,),
+        "_main/remote_engflow_secure_action/tests/result_dir" in dir_info.out_dirs,
+        "Expected runfiles-style result_dir in out_dirs map: %r" % (dir_info.out_dirs,),
     )
 
     action = _find_action(target.actions, "EngflowDownloadOutputs")

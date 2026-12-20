@@ -33,7 +33,7 @@ module(
 bazel_dep(name = "bazel_skylib", version = "1.8.2")
 bazel_dep(name = "package_metadata", version = "0.0.6")
 bazel_dep(name = "platforms", version = "1.0.0")
-bazel_dep(name = "bazelrc-preset.bzl", version = "1.6.0")
+bazel_dep(name = "bazel_lib", version = "3.0.0")
 
 # Fetch and register prebuilt tool binaries for every supported exec platform.
 # The tool version is baked into this ruleset at release time
@@ -57,7 +57,7 @@ bazel_dep(name = "rules_go", version = "0.66.0", dev_dependency = True)
 bazel_dep(name = "rules_proto", version = "7.1.0", dev_dependency = True)
 bazel_dep(name = "protobuf", version = "37.0", dev_dependency = True)
 bazel_dep(name = "gazelle", version = "0.50.0", dev_dependency = True)
-bazel_dep(name = "bazel_lib", version = "3.0.0", dev_dependency = True)
+bazel_dep(name = "bazelrc-preset.bzl", version = "1.6.0", dev_dependency = True)
 
 # bazel_env collects the tools contributors need — buildifier, gazelle,
 # the Go toolchain, the ruleset's own `remote_engflow_secure_action` binary

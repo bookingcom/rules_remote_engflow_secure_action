@@ -7,3 +7,5 @@ extend-exclude = ["go.mod", "go.sum"]
 [default.extend-identifiers]
 # Short variable name for *usageErr; typos otherwise flags it as `use`/`due`.
 ue = "ue"
+# In-toto attestation file extension (.intoto.jsonl).
+intoto = "intoto"

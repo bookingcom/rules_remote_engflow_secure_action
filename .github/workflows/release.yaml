@@ -76,7 +76,7 @@ jobs:
         uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
         with:
           subject-path: release_files/**/*
-      - name: Write release archive attestations into into.jsonl
+      - name: Write release archive attestations into intoto.jsonl
         id: write_release_archive_attestation
         run: |
           RELEASE_ARCHIVE_REGEX="(\.zip|\.jar|\.war|\.aar|\.tar|\.tar\.gz|\.tgz|\.tar\.xz|\.txz|\.tar\.xzt|\.tzst|\.tar\.zst|\.tar\.bz2|\.ar|\.deb)$"
@@ -84,7 +84,7 @@ jobs:
           ATTESTATIONS_DIR=$(mktemp --directory)
           for filename in $(find release_files/ -type f -printf "%f\n"); do
             if [[ "${filename}" =~ $RELEASE_ARCHIVE_REGEX ]]; then
-                ATTESTATION_FILE="$(basename "${filename}").into.jsonl"
+                ATTESTATION_FILE="$(basename "${filename}").intoto.jsonl"
                 echo "Writing attestation to ${ATTESTATION_FILE}"
                 cat ${{ steps.attest_release.outputs.bundle-path }} | jq --compact-output > "${ATTESTATIONS_DIR}/${ATTESTATION_FILE}"
             fi

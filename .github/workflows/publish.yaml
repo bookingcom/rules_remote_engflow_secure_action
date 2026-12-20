@@ -317,15 +317,15 @@ jobs:
               "mediaType": "application/vnd.build.bazel.registry.attestation+json;version=1.0.0",
               "attestations": {
                   "source.json": {
-                      "url": "https://github.com/{OWNER}/{REPO}/releases/download/{TAG}/${PREFIX}source.json.into.jsonl",
+                      "url": "https://github.com/{OWNER}/{REPO}/releases/download/{TAG}/${PREFIX}source.json.intoto.jsonl",
                       "integrity": ""
                   },
                   "MODULE.bazel": {
-                      "url": "https://github.com/{OWNER}/{REPO}/releases/download/{TAG}/${PREFIX}MODULE.bazel.into.jsonl",
+                      "url": "https://github.com/{OWNER}/{REPO}/releases/download/{TAG}/${PREFIX}MODULE.bazel.intoto.jsonl",
                       "integrity": ""
                   },
                   "$(basename ${RELEASE_ARCHIVE_URL})": {
-                      "url": "${RELEASE_ARCHIVE_URL}.into.jsonl",
+                      "url": "${RELEASE_ARCHIVE_URL}.intoto.jsonl",
                       "integrity": ""
                   }
               }

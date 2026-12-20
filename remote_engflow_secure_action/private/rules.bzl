@@ -25,7 +25,7 @@ Step 3 (`engflow_download_outputs`):
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load(":aspect.bzl", "exec_properties_aspect")
+load(":aspect.bzl", "exec_properties_aspect", "platform_info_aspect")
 load(
     ":providers.bzl",
     "CasInputDigestsInfo",
@@ -33,6 +33,7 @@ load(
     "ExecPropertiesInfo",
     "RemoteOutputsDirectoryInfo",
 )
+load(":transitions.bzl", "configured_exec_platform_transition")
 
 _TOOLCHAIN_TYPE = "//remote_engflow_secure_action/toolchain:type"
 
@@ -323,9 +324,22 @@ def _engflow_run_with_user_secrets_impl(ctx):
     if not ctx.attr.outs and not ctx.attr.out_dirs:
         fail("At least one of 'outs' or 'out_dirs' must be non-empty.")
 
+    # Merge platform-level properties (from the current exec platform, picked
+    # up via the hidden `_exec_platform` attr + configured_exec_platform_transition)
+    # with tool-attr-level ones (from exec_properties_aspect on the tool rule).
+    # Tool-attr-level wins on conflict so a tool can override platform defaults.
+    #
+    # Bazel resolves an attr.label under a Starlark transition to a *list* of
+    # Targets (one per output configuration), even for 1-to-1 transitions, so
+    # take the first entry.
     exec_props = {}
+    plat_attr = ctx.attr._exec_platform
+    plat = plat_attr[0] if type(plat_attr) == "list" and plat_attr else plat_attr
+    if plat and ExecPropertiesInfo in plat:
+        exec_props.update(plat[ExecPropertiesInfo].properties)
     if ExecPropertiesInfo in ctx.attr.tool:
-        exec_props = dict(ctx.attr.tool[ExecPropertiesInfo].properties)
+        for k, v in ctx.attr.tool[ExecPropertiesInfo].properties.items():
+            exec_props[k] = v
 
     if "engflow:secrets" in exec_props and ctx.attr.user_secrets:
         fail(
@@ -445,6 +459,13 @@ engflow_run_with_user_secrets = rule(
         "do_not_cache": attr.bool(
             default = False,
             doc = "Disable remote action caching (defaults to False).",
+        ),
+        "_exec_platform": attr.label(
+            default = Label("//remote_engflow_secure_action:configured_exec_platform"),
+            providers = [[platform_common.PlatformInfo]],
+            aspects = [platform_info_aspect],
+            cfg = configured_exec_platform_transition,
+            doc = "Hidden dep that resolves to the current exec platform via a transition over --platforms / --extra_execution_platforms. platform_info_aspect reads PlatformInfo.exec_properties off it.",
         ),
         "_user_secrets_file": attr.label(
             default = Label("//remote_engflow_secure_action:user_secrets_file"),

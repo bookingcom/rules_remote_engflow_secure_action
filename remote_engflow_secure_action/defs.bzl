@@ -90,7 +90,9 @@ def remote_engflow_secure_action(
 
     upload_name = name + "_upload_inputs"
     run_name = name + "_run"
-    remote_exec_props = {"engflow:secrets": instance_secret} if instance_secret else {}
+    remote_exec_props = {"dockerNetwork": "standard"}
+    if instance_secret:
+        remote_exec_props["engflow:secrets"] = instance_secret
 
     engflow_upload_inputs(
         name = upload_name,

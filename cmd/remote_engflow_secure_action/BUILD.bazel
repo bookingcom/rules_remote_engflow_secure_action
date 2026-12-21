@@ -80,7 +80,10 @@ filegroup(
 
 go_test(
     name = "remote_engflow_secure_action_test",
-    srcs = ["simulation_test.go"],
+    srcs = [
+        "secrets_test.go",
+        "simulation_test.go",
+    ],
     embed = [":remote_engflow_secure_action_lib"],
     deps = [
         "//third_party/engflow/secret/v1:secret_v1_go_proto",

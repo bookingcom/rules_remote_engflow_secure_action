@@ -727,37 +727,46 @@ func readInputDigestsFile(path string) (files, execFiles, dirs, symlinks []strin
 	lineNum := 0
 	for {
 		line, readErr := reader.ReadString('\n')
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
+		eof := errors.Is(readErr, io.EOF)
+		if readErr != nil && !eof {
 			return nil, nil, nil, nil, fmt.Errorf("--input-digests-file %s: read line %d: %w", path, lineNum+1, readErr)
 		}
 		line = strings.TrimRight(line, "\r\n")
-		if line != "" {
-			lineNum++
-			parts := strings.SplitN(line, "\t", 3)
-			digest := parts[0]
-			if digest != "" {
-				if len(parts) < 2 || parts[1] == "" {
-					return nil, nil, nil, nil, fmt.Errorf("--input-digests-file %s: line %d missing action path", path, lineNum)
-				}
-				actionPath := parts[1]
-				annotation := ""
-				if len(parts) == 3 {
-					annotation = parts[2]
-				}
-				entry := actionPath + "=" + digest
-				switch {
-				case strings.Contains(annotation, "# directory"):
-					dirs = append(dirs, entry)
-				case strings.Contains(annotation, "# executable"):
-					execFiles = append(execFiles, entry)
-				case strings.Contains(annotation, "# symlink"):
-					symlinks = append(symlinks, entry)
-				default:
-					files = append(files, entry)
-				}
+		if line == "" {
+			if eof {
+				break
 			}
+			continue
 		}
-		if errors.Is(readErr, io.EOF) {
+		lineNum++
+		parts := strings.SplitN(line, "\t", 3)
+		digest := parts[0]
+		if digest == "" {
+			if eof {
+				break
+			}
+			continue
+		}
+		if len(parts) < 2 || parts[1] == "" {
+			return nil, nil, nil, nil, fmt.Errorf("--input-digests-file %s: line %d missing action path", path, lineNum)
+		}
+		actionPath := parts[1]
+		annotation := ""
+		if len(parts) == 3 {
+			annotation = parts[2]
+		}
+		entry := actionPath + "=" + digest
+		switch {
+		case strings.Contains(annotation, "# directory"):
+			dirs = append(dirs, entry)
+		case strings.Contains(annotation, "# executable"):
+			execFiles = append(execFiles, entry)
+		case strings.Contains(annotation, "# symlink"):
+			symlinks = append(symlinks, entry)
+		default:
+			files = append(files, entry)
+		}
+		if eof {
 			break
 		}
 	}

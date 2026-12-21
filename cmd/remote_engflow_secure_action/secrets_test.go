@@ -55,6 +55,22 @@ func TestResolveSecretCommandsEmptyOutput(t *testing.T) {
 	}
 }
 
+func TestResolveSecretCommandsEmptyPath(t *testing.T) {
+	t.Setenv("PATH", "")
+	ctx := context.Background()
+	names := []string{"TOKEN"}
+	cmdKV := map[string]string{
+		"TOKEN": "echo fallback-ok",
+	}
+	got, err := resolveSecretCommands(ctx, names, cmdKV)
+	if err != nil {
+		t.Fatalf("resolveSecretCommands failed with empty PATH: %v", err)
+	}
+	if got["TOKEN"] != "fallback-ok" {
+		t.Errorf("TOKEN = %q, want %q", got["TOKEN"], "fallback-ok")
+	}
+}
+
 func TestResolveSecretCommandsRespectsFilterOrder(t *testing.T) {
 	ctx := context.Background()
 	allNames := []string{"KEEP", "SKIP"}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"sort"
 	"strings"
 
@@ -138,6 +139,42 @@ func (c *Client) buildUserSecretsHeader(ctx context.Context, path string, reques
 	return c.encryptUserSecretsHeader(ctx, names, kv)
 }
 
+// secretCommandEnv returns the environment for local secret-resolution
+// commands. Bazel invokes engflow_run_with_user_secrets with `exec env -`,
+// stripping standard variables like HOME, USER, LOGNAME, PATH, TMPDIR, and
+// SHELL. Any of those that are missing or empty are reconstructed from the
+// passwd database and standard Linux defaults without overriding values that
+// are already set.
+func secretCommandEnv() []string {
+	env := os.Environ()
+	has := make(map[string]bool, len(env))
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && v != "" {
+			has[k] = true
+		}
+	}
+	setDefault := func(k, v string) {
+		if !has[k] && v != "" {
+			env = append(env, k+"="+v)
+			has[k] = true
+		}
+	}
+	if u, err := user.Current(); err == nil {
+		setDefault("HOME", u.HomeDir)
+		setDefault("USER", u.Username)
+		setDefault("LOGNAME", u.Username)
+	}
+	if !has["HOME"] {
+		if h, err := userHomeDir(); err == nil {
+			setDefault("HOME", h)
+		}
+	}
+	setDefault("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	setDefault("TMPDIR", "/tmp")
+	setDefault("SHELL", "/bin/sh")
+	return env
+}
+
 // resolveSecretCommands executes each command in kv (via `sh -c`, falling
 // back to `/bin/sh` when `sh` is not in $PATH, e.g. under Bazel's `env -`)
 // and returns a new map containing the trimmed stdout of each command.
@@ -148,11 +185,13 @@ func resolveSecretCommands(ctx context.Context, names []string, kv map[string]st
 	if found, err := exec.LookPath("sh"); err == nil {
 		sh = found
 	}
+	cmdEnv := secretCommandEnv()
 	resolved := make(map[string]string, len(names))
 	for _, name := range names {
 		cmdStr := kv[name]
 		var stdout, stderr bytes.Buffer
 		cmd := exec.CommandContext(ctx, sh, "-c", cmdStr)
+		cmd.Env = cmdEnv
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {

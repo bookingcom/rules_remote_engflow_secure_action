@@ -71,6 +71,33 @@ func TestResolveSecretCommandsEmptyPath(t *testing.T) {
 	}
 }
 
+func TestResolveSecretCommandsReconstructsEnv(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("USER", "")
+	t.Setenv("LOGNAME", "")
+	t.Setenv("PATH", "")
+	t.Setenv("TMPDIR", "")
+	t.Setenv("SHELL", "")
+	ctx := context.Background()
+	cmdKV := map[string]string{
+		"CHECK": `printf '%s|%s|%s|%s|%s|%s' "$HOME" "$USER" "$LOGNAME" "$PATH" "$TMPDIR" "$SHELL"`,
+	}
+	got, err := resolveSecretCommands(ctx, []string{"CHECK"}, cmdKV)
+	if err != nil {
+		t.Fatalf("resolveSecretCommands failed: %v", err)
+	}
+	parts := strings.Split(got["CHECK"], "|")
+	if len(parts) != 6 {
+		t.Fatalf("expected 6 env parts, got %q", got["CHECK"])
+	}
+	labels := []string{"HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "SHELL"}
+	for i, p := range parts {
+		if p == "" {
+			t.Errorf("%s was empty in reconstructed env", labels[i])
+		}
+	}
+}
+
 func TestResolveSecretCommandsRespectsFilterOrder(t *testing.T) {
 	ctx := context.Background()
 	allNames := []string{"KEEP", "SKIP"}

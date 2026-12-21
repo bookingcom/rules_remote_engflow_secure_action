@@ -11,6 +11,7 @@ go_library(
         "cmd_read.go",
         "cmd_run.go",
         "cmd_write.go",
+        "credential_helper.go",
         "flags.go",
         "main.go",
         "secrets.go",
@@ -81,6 +82,7 @@ filegroup(
 go_test(
     name = "remote_engflow_secure_action_test",
     srcs = [
+        "credential_helper_test.go",
         "secrets_test.go",
         "simulation_test.go",
     ],

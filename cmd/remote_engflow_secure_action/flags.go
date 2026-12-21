@@ -135,11 +135,14 @@ type clientFlags struct {
 	TLSCA         string
 	AuthTokenFile string
 	AuthMethod    string
-	AuthConfig    string
-	HeaderFlag    stringList
+	AuthConfig       string
+	CredentialHelper string
+	HeaderFlag       stringList
 
 	// AuthToken is populated by resolveAuth() from AuthTokenFile.
 	AuthToken string
+	// helperHeaders are populated by resolveAuth() from CredentialHelper.
+	helperHeaders [][2]string
 }
 
 // authConfigFile is the JSON schema accepted by --auth-config.
@@ -161,6 +164,7 @@ func (c *clientFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.AuthTokenFile, "auth-token-file", "", "Path to a file containing the EngFlow auth token to send as x-engflow-auth-token")
 	fs.StringVar(&c.AuthMethod, "auth-method", "jwt-v0", "Value sent as the x-engflow-auth-method request metadata header")
 	fs.StringVar(&c.AuthConfig, "auth-config", "", "Path to a JSON file containing authentication/dial flags (auth_token_file, auth_method, tls_ca, insecure, header)")
+	fs.StringVar(&c.CredentialHelper, "credential-helper", "", "Path to a Bazel-compatible credential helper executable invoked with `get` and {\"uri\": ...} on stdin")
 	fs.Var(&c.HeaderFlag, "header", "Extra gRPC metadata header to attach, NAME=VALUE (repeatable)")
 }
 
@@ -211,12 +215,27 @@ func (c *clientFlags) applyAuthConfig(fs *flag.FlagSet) error {
 // either CLI flags or --auth-config JSON, both of which can be home-relative)
 // and reads AuthTokenFile into AuthToken. Call after fs.Parse.
 func (c *clientFlags) resolveAuth() error {
+	if c.AuthConfig != "" && c.CredentialHelper != "" {
+		return fmt.Errorf("--auth-config and --credential-helper are mutually exclusive")
+	}
 	if c.TLSCA != "" {
 		expanded, err := expandHome(c.TLSCA)
 		if err != nil {
 			return fmt.Errorf("--tls-ca: %w", err)
 		}
 		c.TLSCA = expanded
+	}
+	if c.CredentialHelper != "" {
+		expanded, err := expandHome(c.CredentialHelper)
+		if err != nil {
+			return fmt.Errorf("--credential-helper: %w", err)
+		}
+		c.CredentialHelper = expanded
+		headers, err := runCredentialHelper(c.CredentialHelper, c.Server)
+		if err != nil {
+			return fmt.Errorf("--credential-helper: %w", err)
+		}
+		c.helperHeaders = headers
 	}
 	if c.AuthTokenFile == "" {
 		return nil

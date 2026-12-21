@@ -74,6 +74,9 @@ func dial(ctx context.Context, cf *clientFlags) (*Client, error) {
 		md.Set("x-engflow-auth-method", cf.AuthMethod)
 		md.Set("x-engflow-auth-token", cf.AuthToken)
 	}
+	for _, h := range cf.helperHeaders {
+		md.Append(h[0], h[1])
+	}
 	extra, err := cf.extraHeaders()
 	if err != nil {
 		conn.Close()

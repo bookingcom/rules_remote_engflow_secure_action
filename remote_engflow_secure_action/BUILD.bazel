@@ -8,6 +8,12 @@ string_flag(
 )
 
 string_flag(
+    name = "user_secrets_cmd_file",
+    build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
+
+string_flag(
     name = "auth_config_file",
     build_setting_default = "",
     visibility = ["//visibility:public"],

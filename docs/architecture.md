@@ -98,6 +98,8 @@ sequenceDiagram
 - **Flags (passed verbatim)**:
   - `//remote_engflow_secure_action:user_secrets_file`
     (default: `~/.rules_remote_engflow_secure_action.json`)
+  - `//remote_engflow_secure_action:user_secrets_cmd_file` (default: `""`;
+    when set, passes `--user-secrets-cmd` instead of `--user-secrets`)
   - `//remote_engflow_secure_action:auth_config_file` (default: `""`)
   - Both string values are passed verbatim as positional arguments to the
     action wrapper and expanded at runtime (`~`, `~/...`, `$HOME`, `${HOME}`)
@@ -127,10 +129,11 @@ sequenceDiagram
 
 ## Build Settings & Config Files
 
-| Flag                                                 | Default                                      | Description                                                                        |
-| ---------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `--//remote_engflow_secure_action:user_secrets_file` | `~/.rules_remote_engflow_secure_action.json` | Path to JSON object `{"NAME": "VALUE", ...}` read only at local action runtime.    |
-| `--//remote_engflow_secure_action:auth_config_file`  | `""`                                         | Path to JSON object containing dial/auth flags for `remote_engflow_secure_action`. |
+| Flag                                                     | Default                                      | Description                                                                                                      |
+| -------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--//remote_engflow_secure_action:user_secrets_file`     | `~/.rules_remote_engflow_secure_action.json` | Path to JSON object `{"NAME": "VALUE", ...}` read only at local action runtime.                                  |
+| `--//remote_engflow_secure_action:user_secrets_cmd_file` | `""`                                         | Path to JSON object `{"NAME": "COMMAND", ...}` executed locally via `sh -c` to resolve secret values at runtime. |
+| `--//remote_engflow_secure_action:auth_config_file`      | `""`                                         | Path to JSON object containing dial/auth flags for `remote_engflow_secure_action`.                               |
 
 ### `auth_config_file` JSON schema
 

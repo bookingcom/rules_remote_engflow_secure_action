@@ -315,6 +315,7 @@ def _engflow_run_with_user_secrets_impl(ctx):
 
     # Read build settings verbatim without expanding or adding them to inputs.
     user_secrets_store = ctx.attr._user_secrets_file[BuildSettingInfo].value
+    user_secrets_cmd_store = ctx.attr._user_secrets_cmd_file[BuildSettingInfo].value
     auth_config_path = ctx.attr._auth_config_file[BuildSettingInfo].value
     credential_helper = ctx.attr._credential_helper[BuildSettingInfo].value
 
@@ -324,9 +325,9 @@ def _engflow_run_with_user_secrets_impl(ctx):
             "--//remote_engflow_secure_action:credential_helper are mutually exclusive.",
         )
 
-    # $user_secrets_store, $auth_config_path, and $credential_helper are passed
-    # through to the tool verbatim; the tool resolves ~, $HOME, and ${HOME} via
-    # os.UserHomeDir().
+    # $user_secrets_store, $user_secrets_cmd_store, $auth_config_path, and
+    # $credential_helper are passed through to the tool verbatim; the tool
+    # resolves ~, $HOME, and ${HOME} via os.UserHomeDir().
     args = ctx.actions.args()
     args.add("run")
     args.add("--server=%s" % _resolve_cluster_url(ctx))
@@ -336,7 +337,10 @@ def _engflow_run_with_user_secrets_impl(ctx):
         args.add("--working-directory=%s" % ctx.attr.working_directory)
     if ctx.attr.do_not_cache:
         args.add("--do-not-cache")
-    args.add("--user-secrets=%s" % user_secrets_store)
+    if user_secrets_cmd_store:
+        args.add("--user-secrets-cmd=%s" % user_secrets_cmd_store)
+    else:
+        args.add("--user-secrets=%s" % user_secrets_store)
     if auth_config_path:
         args.add("--auth-config=%s" % auth_config_path)
     if credential_helper:
@@ -505,6 +509,9 @@ engflow_run_with_user_secrets = rule(
         ),
         "_user_secrets_file": attr.label(
             default = Label("//remote_engflow_secure_action:user_secrets_file"),
+        ),
+        "_user_secrets_cmd_file": attr.label(
+            default = Label("//remote_engflow_secure_action:user_secrets_cmd_file"),
         ),
         "_auth_config_file": attr.label(
             default = Label("//remote_engflow_secure_action:auth_config_file"),

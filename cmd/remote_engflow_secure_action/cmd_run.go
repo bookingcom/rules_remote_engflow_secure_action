@@ -72,8 +72,17 @@ Secrets (see user_secrets.proto in the engflow/secret/v1 vendored tree):
                              metadata header "x-engflow-user-secrets-bin".
                              Values are exposed to the action as env vars
                              server-side. Nothing is persisted on the server.
-  --user-secret-name=NAME    Limit --user-secrets to the named secret(s)
-                             (repeatable). Errors if a requested name is absent.
+  --user-secrets-cmd=FILE.json
+                             JSON object {NAME: COMMAND, ...}. Each command is
+                             executed locally (via sh -c) inside this process;
+                             its stdout (with trailing newlines trimmed) is
+                             used as the secret value and delivered via the
+                             same UserSecrets envelope as --user-secrets.
+                             Mutually exclusive with --user-secrets.
+  --user-secret-name=NAME    Limit --user-secrets or --user-secrets-cmd to the
+                             named secret(s) (repeatable). Errors if a
+                             requested name is absent. For --user-secrets-cmd,
+                             filtering happens before executing commands.
 
 Dial:
   --insecure                 Plaintext gRPC
@@ -114,7 +123,8 @@ func cmdRun(ctx context.Context, args []string) error {
 	doNotCache := fs.Bool("do-not-cache", false, "Do not cache the action's result")
 	invocationID := fs.String("invocation-id", "", "Tool invocation id surfaced to the server")
 	userSecrets := fs.String("user-secrets", "", "Path to a JSON file mapping NAME -> VALUE of user secrets")
-	fs.Var(&userSecretNames, "user-secret-name", "Limit --user-secrets to this secret name (repeatable)")
+	userSecretsCmd := fs.String("user-secrets-cmd", "", "Path to a JSON file mapping NAME -> COMMAND to execute locally to resolve user secrets")
+	fs.Var(&userSecretNames, "user-secret-name", "Limit --user-secrets or --user-secrets-cmd to this secret name (repeatable)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -222,12 +232,15 @@ func cmdRun(ctx context.Context, args []string) error {
 		}
 		platformKV[k] = v
 	}
-	if _, used := platformKV["engflow:secrets"]; used && *userSecrets != "" {
+	if *userSecrets != "" && *userSecretsCmd != "" {
+		return &usageErr{msg: "--user-secrets and --user-secrets-cmd are mutually exclusive"}
+	}
+	if _, used := platformKV["engflow:secrets"]; used && (*userSecrets != "" || *userSecretsCmd != "") {
 		// engflow:secrets selects INSTANCE secrets stored via the Secret
-		// service; it has nothing to do with --user-secrets (which uses
-		// the per-request UserSecrets envelope). Refuse the combination so
-		// the user picks one intent.
-		return &usageErr{msg: "--platform engflow:secrets=... conflicts with --user-secrets; the first is for instance secrets, the second is for per-run user secrets"}
+		// service; it has nothing to do with --user-secrets /
+		// --user-secrets-cmd (which use the per-request UserSecrets
+		// envelope). Refuse the combination so the user picks one intent.
+		return &usageErr{msg: "--platform engflow:secrets=... conflicts with --user-secrets / --user-secrets-cmd; the first is for instance secrets, the second is for per-run user secrets"}
 	}
 
 	// ---- Output declarations -------------------------------------------
@@ -287,6 +300,18 @@ func cmdRun(ctx context.Context, args []string) error {
 		envelope, names, err := client.buildUserSecretsHeader(ctx, expanded, userSecretNames)
 		if err != nil {
 			return fmt.Errorf("--user-secrets: %w", err)
+		}
+		execMD = metadata.Pairs("x-engflow-user-secrets-bin", string(envelope))
+		fmt.Fprintf(os.Stderr, "user-secrets: delivered %d secret(s) [%s] via x-engflow-user-secrets-bin\n",
+			len(names), joinNames(names))
+	} else if *userSecretsCmd != "" {
+		expanded, err := expandHome(*userSecretsCmd)
+		if err != nil {
+			return fmt.Errorf("--user-secrets-cmd: %w", err)
+		}
+		envelope, names, err := client.buildUserSecretsCmdHeader(ctx, expanded, userSecretNames)
+		if err != nil {
+			return fmt.Errorf("--user-secrets-cmd: %w", err)
 		}
 		execMD = metadata.Pairs("x-engflow-user-secrets-bin", string(envelope))
 		fmt.Fprintf(os.Stderr, "user-secrets: delivered %d secret(s) [%s] via x-engflow-user-secrets-bin\n",

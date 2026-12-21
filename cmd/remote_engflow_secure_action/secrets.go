@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"sort"
+	"strings"
 
 	secretv1 "github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/secret/v1"
 	engflowtype "github.com/bookingcom/rules_remote_engflow_secure_action/third_party/engflow/type"
@@ -133,6 +135,58 @@ func (c *Client) buildUserSecretsHeader(ctx context.Context, path string, reques
 	if err != nil {
 		return nil, nil, err
 	}
+	return c.encryptUserSecretsHeader(ctx, names, kv)
+}
+
+// resolveSecretCommands executes each command in kv (via `sh -c`) and returns
+// a new map containing the trimmed stdout of each command. Trailing CR/LF
+// characters are stripped. If a command fails or produces an empty value, an
+// error is returned without leaking stdout.
+func resolveSecretCommands(ctx context.Context, names []string, kv map[string]string) (map[string]string, error) {
+	resolved := make(map[string]string, len(names))
+	for _, name := range names {
+		cmdStr := kv[name]
+		var stdout, stderr bytes.Buffer
+		cmd := exec.CommandContext(ctx, "sh", "-c", cmdStr)
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			errMsg := strings.TrimSpace(stderr.String())
+			if errMsg != "" {
+				return nil, fmt.Errorf("resolve secret %q: %w: %s", name, err, errMsg)
+			}
+			return nil, fmt.Errorf("resolve secret %q: %w", name, err)
+		}
+		val := strings.TrimRight(stdout.String(), "\r\n")
+		if val == "" {
+			return nil, fmt.Errorf("resolve secret %q: command produced empty output", name)
+		}
+		resolved[name] = val
+	}
+	return resolved, nil
+}
+
+// buildUserSecretsCmdHeader reads a JSON mapping of secret name to local shell
+// command, filters to requestedNames (before executing any commands), runs each
+// selected command inside this process, and wraps the resolved values into a
+// UserSecrets envelope uploaded to CAS.
+func (c *Client) buildUserSecretsCmdHeader(ctx context.Context, path string, requestedNames []string) ([]byte, []string, error) {
+	names, cmdKV, err := readSecretsFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	names, cmdKV, err = filterSecrets(names, cmdKV, requestedNames)
+	if err != nil {
+		return nil, nil, err
+	}
+	kv, err := resolveSecretCommands(ctx, names, cmdKV)
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.encryptUserSecretsHeader(ctx, names, kv)
+}
+
+func (c *Client) encryptUserSecretsHeader(ctx context.Context, names []string, kv map[string]string) ([]byte, []string, error) {
 	plaintext, err := marshalUserSecretsPlaintext(names, kv)
 	if err != nil {
 		return nil, nil, err

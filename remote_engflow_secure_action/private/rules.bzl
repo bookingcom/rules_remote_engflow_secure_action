@@ -115,83 +115,6 @@ while [ "$#" -ge 3 ]; do
 done
 """
 
-_RUN_SCRIPT = """\
-set -eu
-
-TOOL="$1"
-CLUSTER_URL="$2"
-INSTANCE="$3"
-INPUT_MANIFEST="$4"
-OUTPUT_MANIFEST="$5"
-SECRETS_FILE="$6"
-AUTH_CONFIG="$7"
-WORK_DIR="$8"
-DO_NOT_CACHE="$9"
-CREDENTIAL_HELPER="${10}"
-shift 10
-
-# $SECRETS_FILE, $AUTH_CONFIG, and $CREDENTIAL_HELPER are passed through to the
-# tool verbatim; the tool resolves ~, $HOME, and ${HOME} via os.UserHomeDir().
-# Keeping path expansion out of this shell avoids relying on $HOME being
-# present in the action env (Bazel strips it for hermeticity).
-
-OLD_UMASK="$(umask)"
-umask 077
-FLAG_ARGS_FILE="$(mktemp)"
-umask "$OLD_UMASK"
-trap 'rm -f "$FLAG_ARGS_FILE"' EXIT
-
-emit_arg() {
-    printf '%s\\0' "$1" >> "$FLAG_ARGS_FILE"
-}
-
-emit_arg "run"
-emit_arg "--server=$CLUSTER_URL"
-if [ -n "$INSTANCE" ]; then
-    emit_arg "--instance=$INSTANCE"
-fi
-if [ -n "$WORK_DIR" ]; then
-    emit_arg "--working-directory=$WORK_DIR"
-fi
-if [ "$DO_NOT_CACHE" = "1" ]; then
-    emit_arg "--do-not-cache"
-fi
-emit_arg "--user-secrets=$SECRETS_FILE"
-if [ -n "$AUTH_CONFIG" ]; then
-    emit_arg "--auth-config=$AUTH_CONFIG"
-fi
-if [ -n "$CREDENTIAL_HELPER" ]; then
-    emit_arg "--credential-helper=$CREDENTIAL_HELPER"
-fi
-emit_arg "--output-digests-file=$OUTPUT_MANIFEST"
-
-while IFS="$(printf '\\t')" read -r DIGEST ACTION_PATH ANNOTATION; do
-    if [ -z "$DIGEST" ]; then
-        continue
-    fi
-    case "$ANNOTATION" in
-        *"# directory"*)
-            emit_arg "--input-dir-digest=$ACTION_PATH=$DIGEST"
-            ;;
-        *"# executable"*)
-            emit_arg "--input-exec-file-digest=$ACTION_PATH=$DIGEST"
-            ;;
-        *"# symlink"*)
-            emit_arg "--input-symlink=$ACTION_PATH=$DIGEST"
-            ;;
-        *)
-            emit_arg "--input-file-digest=$ACTION_PATH=$DIGEST"
-            ;;
-    esac
-done < "$INPUT_MANIFEST"
-
-for ARG in "$@"; do
-    emit_arg "$ARG"
-done
-
-xargs -0 "$TOOL" < "$FLAG_ARGS_FILE"
-"""
-
 _DOWNLOAD_SCRIPT = """\
 set -eu
 
@@ -401,17 +324,25 @@ def _engflow_run_with_user_secrets_impl(ctx):
             "--//remote_engflow_secure_action:credential_helper are mutually exclusive.",
         )
 
+    # $user_secrets_store, $auth_config_path, and $credential_helper are passed
+    # through to the tool verbatim; the tool resolves ~, $HOME, and ${HOME} via
+    # os.UserHomeDir().
     args = ctx.actions.args()
-    args.add(toolchain.tool.path)
-    args.add(_resolve_cluster_url(ctx))
-    args.add(ctx.attr.instance)
-    args.add(input_info.manifest.path)
-    args.add(output_manifest.path)
-    args.add(user_secrets_store)
-    args.add(auth_config_path)
-    args.add(ctx.attr.working_directory)
-    args.add("1" if ctx.attr.do_not_cache else "0")
-    args.add(credential_helper)
+    args.add("run")
+    args.add("--server=%s" % _resolve_cluster_url(ctx))
+    if ctx.attr.instance:
+        args.add("--instance=%s" % ctx.attr.instance)
+    if ctx.attr.working_directory:
+        args.add("--working-directory=%s" % ctx.attr.working_directory)
+    if ctx.attr.do_not_cache:
+        args.add("--do-not-cache")
+    args.add("--user-secrets=%s" % user_secrets_store)
+    if auth_config_path:
+        args.add("--auth-config=%s" % auth_config_path)
+    if credential_helper:
+        args.add("--credential-helper=%s" % credential_helper)
+    args.add("--input-digests-file=%s" % input_info.manifest.path)
+    args.add("--output-digests-file=%s" % output_manifest.path)
 
     for k in sorted(exec_props.keys()):
         args.add("--platform=%s=%s" % (k, exec_props[k]))
@@ -488,10 +419,10 @@ def _engflow_run_with_user_secrets_impl(ctx):
         a = expand_locations(ctx, a, targets = expand_targets)
         args.add(a)
 
-    ctx.actions.run_shell(
+    ctx.actions.run(
+        executable = toolchain.tool,
         inputs = depset([input_info.manifest], transitive = [toolchain.tool_files]),
         outputs = [output_manifest],
-        command = _RUN_SCRIPT,
         arguments = [args],
         mnemonic = "EngflowRunWithUserSecrets",
         progress_message = "Running %{label} remotely with user secrets",

@@ -82,6 +82,7 @@ filegroup(
 go_test(
     name = "remote_engflow_secure_action_test",
     srcs = [
+        "cmd_run_test.go",
         "credential_helper_test.go",
         "secrets_test.go",
         "simulation_test.go",

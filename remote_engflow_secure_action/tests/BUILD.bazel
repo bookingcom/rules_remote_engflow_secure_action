@@ -1,3 +1,4 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("//remote_engflow_secure_action:toolchain.bzl", "remote_engflow_secure_action_toolchain")
 load(":mock_binary.bzl", "mock_binary", "mock_symlink")
 load(":secure_action_test.bzl", "secure_action_test_suite")
@@ -31,3 +32,9 @@ mock_symlink(
 )
 
 secure_action_test_suite(name = "secure_action_test")
+
+bzl_library(
+    name = "mock_binary",
+    srcs = ["mock_binary.bzl"],
+    visibility = ["//visibility:public"],
+)

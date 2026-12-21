@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,7 @@ Inputs:
   --input-exec-file-digest=DST=HASH/SIZE  Reference an existing executable CAS file blob (repeatable)
   --input-dir-digest=DST=HASH/SIZE        Reference an existing CAS Directory (repeatable)
   --input-symlink=DST=TARGET              Create a symlink in the input root (repeatable)
+  --input-digests-file=FILE               Read input digest manifest TSV produced by write
 
 Outputs:
   --output=SRC[=DST]         Declare SRC as an output file and download it
@@ -113,6 +115,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	fs.Var(&inputExecFileDigests, "input-exec-file-digest", "Reference existing executable CAS file, DST=HASH/SIZE (repeatable)")
 	fs.Var(&inputDirDigests, "input-dir-digest", "Reference existing CAS directory, DST=HASH/SIZE (repeatable)")
 	fs.Var(&inputSymlinks, "input-symlink", "Create symlink in the input root, DST=TARGET (repeatable)")
+	inputDigestsFile := fs.String("input-digests-file", "", "Path on disk to a TSV manifest of input digests")
 	fs.Var(&outputs, "output", "Declare an output file and download it, SRC[=DST] (repeatable)")
 	fs.Var(&outputDirs, "output-dir", "Declare an output directory, SRC[=DST] (repeatable; not downloaded)")
 	fs.Var(&outputDigests, "output-digest", "Declare an output and record its digest in the manifest, PATH (repeatable)")
@@ -147,6 +150,16 @@ func cmdRun(ctx context.Context, args []string) error {
 	}
 	if len(outputDigests) > 0 && *outputDigestsFile == "" {
 		return &usageErr{msg: "--output-digest requires --output-digests-file=PATH"}
+	}
+	if *inputDigestsFile != "" {
+		files, execFiles, dirs, symlinks, err := readInputDigestsFile(*inputDigestsFile)
+		if err != nil {
+			return err
+		}
+		inputFileDigests = append(inputFileDigests, files...)
+		inputExecFileDigests = append(inputExecFileDigests, execFiles...)
+		inputDirDigests = append(inputDirDigests, dirs...)
+		inputSymlinks = append(inputSymlinks, symlinks...)
 	}
 
 	client, err := dial(ctx, cf)
@@ -693,6 +706,62 @@ func (c *Client) execute(
 		}
 		return &execResult{ActionResult: resp.Result}, nil
 	}
+}
+
+// readInputDigestsFile parses a TSV manifest produced by the upload step into
+// the four input digest/symlink flag slices. Each non-empty line has the form:
+//
+//	DIGEST\tACTION_PATH[\tANNOTATION]
+//
+// Lines without a digest are skipped. Annotations containing "# directory",
+// "# executable", or "# symlink" select the corresponding entry kind; all
+// other entries are treated as regular files.
+func readInputDigestsFile(path string) (files, execFiles, dirs, symlinks []string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("--input-digests-file %s: %w", path, err)
+	}
+	defer f.Close()
+
+	reader := bufio.NewReader(f)
+	lineNum := 0
+	for {
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, nil, nil, nil, fmt.Errorf("--input-digests-file %s: read line %d: %w", path, lineNum+1, readErr)
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line != "" {
+			lineNum++
+			parts := strings.SplitN(line, "\t", 3)
+			digest := parts[0]
+			if digest != "" {
+				if len(parts) < 2 || parts[1] == "" {
+					return nil, nil, nil, nil, fmt.Errorf("--input-digests-file %s: line %d missing action path", path, lineNum)
+				}
+				actionPath := parts[1]
+				annotation := ""
+				if len(parts) == 3 {
+					annotation = parts[2]
+				}
+				entry := actionPath + "=" + digest
+				switch {
+				case strings.Contains(annotation, "# directory"):
+					dirs = append(dirs, entry)
+				case strings.Contains(annotation, "# executable"):
+					execFiles = append(execFiles, entry)
+				case strings.Contains(annotation, "# symlink"):
+					symlinks = append(symlinks, entry)
+				default:
+					files = append(files, entry)
+				}
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+	}
+	return files, execFiles, dirs, symlinks, nil
 }
 
 // mdPairs flattens metadata.MD into the alternating k, v, k, v… slice that

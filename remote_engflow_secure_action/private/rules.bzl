@@ -127,12 +127,13 @@ SECRETS_FILE="$6"
 AUTH_CONFIG="$7"
 WORK_DIR="$8"
 DO_NOT_CACHE="$9"
-shift 9
+CREDENTIAL_HELPER="${10}"
+shift 10
 
-# $SECRETS_FILE and $AUTH_CONFIG are passed through to the tool verbatim; the
-# tool resolves ~, $HOME, and ${HOME} via os.UserHomeDir(). Keeping path
-# expansion out of this shell avoids relying on $HOME being present in the
-# action env (Bazel strips it for hermeticity).
+# $SECRETS_FILE, $AUTH_CONFIG, and $CREDENTIAL_HELPER are passed through to the
+# tool verbatim; the tool resolves ~, $HOME, and ${HOME} via os.UserHomeDir().
+# Keeping path expansion out of this shell avoids relying on $HOME being
+# present in the action env (Bazel strips it for hermeticity).
 
 OLD_UMASK="$(umask)"
 umask 077
@@ -158,6 +159,9 @@ fi
 emit_arg "--user-secrets=$SECRETS_FILE"
 if [ -n "$AUTH_CONFIG" ]; then
     emit_arg "--auth-config=$AUTH_CONFIG"
+fi
+if [ -n "$CREDENTIAL_HELPER" ]; then
+    emit_arg "--credential-helper=$CREDENTIAL_HELPER"
 fi
 emit_arg "--output-digests-file=$OUTPUT_MANIFEST"
 
@@ -389,6 +393,13 @@ def _engflow_run_with_user_secrets_impl(ctx):
     # Read build settings verbatim without expanding or adding them to inputs.
     user_secrets_store = ctx.attr._user_secrets_file[BuildSettingInfo].value
     auth_config_path = ctx.attr._auth_config_file[BuildSettingInfo].value
+    credential_helper = ctx.attr._credential_helper[BuildSettingInfo].value
+
+    if auth_config_path and credential_helper:
+        fail(
+            "%s: --//remote_engflow_secure_action:auth_config_file and " % ctx.label +
+            "--//remote_engflow_secure_action:credential_helper are mutually exclusive.",
+        )
 
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
@@ -400,6 +411,7 @@ def _engflow_run_with_user_secrets_impl(ctx):
     args.add(auth_config_path)
     args.add(ctx.attr.working_directory)
     args.add("1" if ctx.attr.do_not_cache else "0")
+    args.add(credential_helper)
 
     for k in sorted(exec_props.keys()):
         args.add("--platform=%s=%s" % (k, exec_props[k]))
@@ -565,6 +577,9 @@ engflow_run_with_user_secrets = rule(
         ),
         "_auth_config_file": attr.label(
             default = Label("//remote_engflow_secure_action:auth_config_file"),
+        ),
+        "_credential_helper": attr.label(
+            default = Label("//remote_engflow_secure_action:credential_helper"),
         ),
     },
     toolchains = [_TOOLCHAIN_TYPE],

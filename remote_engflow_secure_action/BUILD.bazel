@@ -13,6 +13,12 @@ string_flag(
     visibility = ["//visibility:public"],
 )
 
+string_flag(
+    name = "credential_helper",
+    build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
+
 # Written to by configured_exec_platform_transition (private/transitions.bzl)
 # so the rule's hidden `_exec_platform` dep resolves to the user's
 # --platforms / --extra_execution_platforms choice. Never set from the

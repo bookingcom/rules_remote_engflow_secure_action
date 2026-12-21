@@ -66,16 +66,21 @@ def _run_with_user_secrets_test_impl(ctx):
     asserts.true(env, action != None, "Expected EngflowRunWithUserSecrets action")
 
     argv = action.argv
-    asserts.equals(
+    asserts.equals(env, "run", argv[1], "Expected 'run' subcommand as argv[1]: %r" % (argv,))
+    asserts.false(
         env,
-        "0",
-        argv[12],
-        "do_not_cache must default to False ('0') so the remote action is cached by default: %r" % (argv,),
+        "--do-not-cache" in argv,
+        "do_not_cache must default to False so the remote action is cached by default: %r" % (argv,),
     )
     asserts.true(
         env,
-        "~/.rules_remote_engflow_secure_action.json" in argv,
+        "--user-secrets=~/.rules_remote_engflow_secure_action.json" in argv,
         "Default user_secrets_file must be passed verbatim without expansion: %r" % (argv,),
+    )
+    asserts.true(
+        env,
+        any([a.startswith("--input-digests-file=") for a in argv]),
+        "Expected --input-digests-file= flag: %r" % (argv,),
     )
     asserts.true(
         env,
@@ -133,12 +138,12 @@ def _run_with_custom_flags_test_impl(ctx):
     argv = action.argv
     asserts.true(
         env,
-        "~/custom/secrets.json" in argv,
+        "--user-secrets=~/custom/secrets.json" in argv,
         "Custom user_secrets_file flag must be passed verbatim: %r" % (argv,),
     )
     asserts.true(
         env,
-        "~/custom/auth.json" in argv,
+        "--auth-config=~/custom/auth.json" in argv,
         "Custom auth_config_file flag must be passed verbatim: %r" % (argv,),
     )
     return analysistest.end(env)

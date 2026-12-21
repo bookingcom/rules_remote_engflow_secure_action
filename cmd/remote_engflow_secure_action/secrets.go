@@ -138,16 +138,21 @@ func (c *Client) buildUserSecretsHeader(ctx context.Context, path string, reques
 	return c.encryptUserSecretsHeader(ctx, names, kv)
 }
 
-// resolveSecretCommands executes each command in kv (via `sh -c`) and returns
-// a new map containing the trimmed stdout of each command. Trailing CR/LF
-// characters are stripped. If a command fails or produces an empty value, an
-// error is returned without leaking stdout.
+// resolveSecretCommands executes each command in kv (via `sh -c`, falling
+// back to `/bin/sh` when `sh` is not in $PATH, e.g. under Bazel's `env -`)
+// and returns a new map containing the trimmed stdout of each command.
+// Trailing CR/LF characters are stripped. If a command fails or produces an
+// empty value, an error is returned without leaking stdout.
 func resolveSecretCommands(ctx context.Context, names []string, kv map[string]string) (map[string]string, error) {
+	sh := "/bin/sh"
+	if found, err := exec.LookPath("sh"); err == nil {
+		sh = found
+	}
 	resolved := make(map[string]string, len(names))
 	for _, name := range names {
 		cmdStr := kv[name]
 		var stdout, stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, "sh", "-c", cmdStr)
+		cmd := exec.CommandContext(ctx, sh, "-c", cmdStr)
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {

@@ -75,7 +75,11 @@ TOOL="$1"
 CLUSTER_URL="$2"
 INSTANCE="$3"
 MANIFEST="$4"
-shift 4
+CONCURRENCY="$5"
+BATCH_THRESHOLD_BYTES="$6"
+BATCH_MAX_BYTES="$7"
+BATCH_MAX_COUNT="$8"
+shift 8
 
 CRED="${ENGFLOW_RPC_CREDENTIALS:-}"
 if [ -z "$CRED" ]; then
@@ -93,6 +97,8 @@ unset CRED
 
 : > "$MANIFEST"
 
+PERF_FLAGS="--concurrency=$CONCURRENCY --batch-threshold-bytes=$BATCH_THRESHOLD_BYTES --batch-max-bytes=$BATCH_MAX_BYTES --batch-max-count=$BATCH_MAX_COUNT"
+
 while [ "$#" -ge 3 ]; do
     KIND="$1"
     LOCAL_PATH="$2"
@@ -100,9 +106,9 @@ while [ "$#" -ge 3 ]; do
     shift 3
 
     if [ -n "$INSTANCE" ]; then
-        LINE="$("$TOOL" write --kind="$KIND" --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" "$LOCAL_PATH")"
+        LINE="$("$TOOL" write --kind="$KIND" --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" $PERF_FLAGS "$LOCAL_PATH")"
     else
-        LINE="$("$TOOL" write --kind="$KIND" --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" "$LOCAL_PATH")"
+        LINE="$("$TOOL" write --kind="$KIND" --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" $PERF_FLAGS "$LOCAL_PATH")"
     fi
 
     VALUE="$(printf '%s\\n' "$LINE" | cut -f1)"
@@ -122,7 +128,11 @@ TOOL="$1"
 CLUSTER_URL="$2"
 INSTANCE="$3"
 MANIFEST="$4"
-shift 4
+CONCURRENCY="$5"
+BATCH_THRESHOLD_BYTES="$6"
+BATCH_MAX_BYTES="$7"
+BATCH_MAX_COUNT="$8"
+shift 8
 
 CRED="${ENGFLOW_RPC_CREDENTIALS:-}"
 if [ -z "$CRED" ]; then
@@ -137,6 +147,8 @@ umask "$OLD_UMASK"
 trap 'rm -f "$TOKEN_FILE"' EXIT
 printf '%s' "$CRED" > "$TOKEN_FILE"
 unset CRED
+
+PERF_FLAGS="--concurrency=$CONCURRENCY --batch-threshold-bytes=$BATCH_THRESHOLD_BYTES --batch-max-bytes=$BATCH_MAX_BYTES --batch-max-count=$BATCH_MAX_COUNT"
 
 while [ "$#" -ge 3 ]; do
     KIND="$1"
@@ -154,9 +166,9 @@ while [ "$#" -ge 3 ]; do
 
     if [ "$KIND" = "dir" ]; then
         if [ -n "$INSTANCE" ]; then
-            "$TOOL" read --tree --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
+            "$TOOL" read --tree --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" $PERF_FLAGS --output="$LOCAL_PATH" "$DIGEST"
         else
-            "$TOOL" read --tree --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
+            "$TOOL" read --tree --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" $PERF_FLAGS --output="$LOCAL_PATH" "$DIGEST"
         fi
     else
         case "$ANNOTATION" in
@@ -166,9 +178,9 @@ while [ "$#" -ge 3 ]; do
                 ;;
             *)
                 if [ -n "$INSTANCE" ]; then
-                    "$TOOL" read --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
+                    "$TOOL" read --server="$CLUSTER_URL" --instance="$INSTANCE" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" $PERF_FLAGS --output="$LOCAL_PATH" "$DIGEST"
                 else
-                    "$TOOL" read --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" --output="$LOCAL_PATH" "$DIGEST"
+                    "$TOOL" read --server="$CLUSTER_URL" --auth-method=jwt-v0 --auth-token-file="$TOKEN_FILE" $PERF_FLAGS --output="$LOCAL_PATH" "$DIGEST"
                 fi
                 ;;
         esac
@@ -188,6 +200,10 @@ def _engflow_upload_inputs_impl(ctx):
     args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(manifest.path)
+    args.add(str(ctx.attr.concurrency))
+    args.add(str(ctx.attr.batch_threshold_bytes))
+    args.add(str(ctx.attr.batch_max_bytes))
+    args.add(str(ctx.attr.batch_max_count))
 
     seen_action_paths = {}
 
@@ -271,6 +287,22 @@ engflow_upload_inputs = rule(
             default = "",
             doc = "Optional REAPI instance_name.",
         ),
+        "concurrency": attr.int(
+            default = 32,
+            doc = "Maximum concurrent CAS upload/download operations.",
+        ),
+        "batch_threshold_bytes": attr.int(
+            default = 65536,
+            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching).",
+        ),
+        "batch_max_bytes": attr.int(
+            default = 0,
+            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB).",
+        ),
+        "batch_max_count": attr.int(
+            default = 256,
+            doc = "Maximum number of blobs per batch RPC.",
+        ),
         "_cluster_url": attr.label(
             default = Label("//remote_engflow_secure_action:cluster_url"),
         ),
@@ -333,6 +365,10 @@ def _engflow_run_with_user_secrets_impl(ctx):
     args.add("--server=%s" % _resolve_cluster_url(ctx))
     if ctx.attr.instance:
         args.add("--instance=%s" % ctx.attr.instance)
+    args.add("--concurrency=%d" % ctx.attr.concurrency)
+    args.add("--batch-threshold-bytes=%d" % ctx.attr.batch_threshold_bytes)
+    args.add("--batch-max-bytes=%d" % ctx.attr.batch_max_bytes)
+    args.add("--batch-max-count=%d" % ctx.attr.batch_max_count)
     if ctx.attr.working_directory:
         args.add("--working-directory=%s" % ctx.attr.working_directory)
     if ctx.attr.do_not_cache:
@@ -500,6 +536,22 @@ engflow_run_with_user_secrets = rule(
             default = False,
             doc = "Disable remote action caching (defaults to False).",
         ),
+        "concurrency": attr.int(
+            default = 32,
+            doc = "Maximum concurrent CAS upload/download operations.",
+        ),
+        "batch_threshold_bytes": attr.int(
+            default = 65536,
+            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching).",
+        ),
+        "batch_max_bytes": attr.int(
+            default = 0,
+            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB).",
+        ),
+        "batch_max_count": attr.int(
+            default = 256,
+            doc = "Maximum number of blobs per batch RPC.",
+        ),
         "_exec_platform": attr.label(
             default = Label("//remote_engflow_secure_action:configured_exec_platform"),
             providers = [[platform_common.PlatformInfo]],
@@ -540,6 +592,10 @@ def _engflow_download_outputs_impl(ctx):
     args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(digest_info.manifest.path)
+    args.add(str(ctx.attr.concurrency))
+    args.add(str(ctx.attr.batch_threshold_bytes))
+    args.add(str(ctx.attr.batch_max_bytes))
+    args.add(str(ctx.attr.batch_max_count))
 
     for out_file in ctx.outputs.outs:
         action_path = _runfiles_path(out_file.short_path, workspace_name)
@@ -603,6 +659,22 @@ engflow_download_outputs = rule(
         "instance": attr.string(
             default = "",
             doc = "Optional REAPI instance_name.",
+        ),
+        "concurrency": attr.int(
+            default = 32,
+            doc = "Maximum concurrent CAS upload/download operations.",
+        ),
+        "batch_threshold_bytes": attr.int(
+            default = 65536,
+            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching).",
+        ),
+        "batch_max_bytes": attr.int(
+            default = 0,
+            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB).",
+        ),
+        "batch_max_count": attr.int(
+            default = 256,
+            doc = "Maximum number of blobs per batch RPC.",
         ),
         "_cluster_url": attr.label(
             default = Label("//remote_engflow_secure_action:cluster_url"),

@@ -139,6 +139,12 @@ type clientFlags struct {
 	CredentialHelper string
 	HeaderFlag       stringList
 
+	// CAS I/O performance tuning flags.
+	Concurrency         int
+	BatchThresholdBytes int64
+	BatchMaxBytes       int64
+	BatchMaxCount       int
+
 	// AuthToken is populated by resolveAuth() from AuthTokenFile.
 	AuthToken string
 	// helperHeaders are populated by resolveAuth() from CredentialHelper.
@@ -166,6 +172,10 @@ func (c *clientFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.AuthConfig, "auth-config", "", "Path to a JSON file containing authentication/dial flags (auth_token_file, auth_method, tls_ca, insecure, header)")
 	fs.StringVar(&c.CredentialHelper, "credential-helper", "", "Path to a Bazel-compatible credential helper executable invoked with `get` and {\"uri\": ...} on stdin")
 	fs.Var(&c.HeaderFlag, "header", "Extra gRPC metadata header to attach, NAME=VALUE (repeatable)")
+	fs.IntVar(&c.Concurrency, "concurrency", defaultConcurrency, "Maximum concurrent CAS upload/download operations")
+	fs.Int64Var(&c.BatchThresholdBytes, "batch-threshold-bytes", defaultBatchThresholdBytes, "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching)")
+	fs.Int64Var(&c.BatchMaxBytes, "batch-max-bytes", 0, "Maximum total payload bytes per BatchReadBlobs/BatchUpdateBlobs request (0 queries server capabilities, falling back to 4 MiB)")
+	fs.IntVar(&c.BatchMaxCount, "batch-max-count", defaultBatchMaxCount, "Maximum number of blobs per BatchReadBlobs/BatchUpdateBlobs request")
 }
 
 // applyAuthConfig merges values from --auth-config into c for any flag that
@@ -257,6 +267,18 @@ func (c *clientFlags) resolveAuth() error {
 func (c *clientFlags) validate() error {
 	if c.Server == "" {
 		return &usageErr{msg: "--server is required"}
+	}
+	if c.Concurrency < 0 {
+		return &usageErr{msg: "--concurrency must be >= 0"}
+	}
+	if c.BatchThresholdBytes < 0 {
+		return &usageErr{msg: "--batch-threshold-bytes must be >= 0"}
+	}
+	if c.BatchMaxBytes < 0 {
+		return &usageErr{msg: "--batch-max-bytes must be >= 0"}
+	}
+	if c.BatchMaxCount < 0 {
+		return &usageErr{msg: "--batch-max-count must be >= 0"}
 	}
 	return nil
 }

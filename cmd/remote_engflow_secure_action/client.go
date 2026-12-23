@@ -8,12 +8,28 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
+
+const (
+	defaultConcurrency         = 32
+	defaultBatchThresholdBytes = 65536
+	defaultBatchMaxBytes       = 4 * 1024 * 1024
+	defaultBatchMaxCount       = 256
+)
+
+// perfOpts holds CAS I/O performance tuning settings for a Client.
+type perfOpts struct {
+	Concurrency         int
+	BatchThresholdBytes int64
+	BatchMaxBytes       int64
+	BatchMaxCount       int
+}
 
 // Client bundles a gRPC connection to the remote execution server plus the
 // per-request metadata (auth, extra headers, instance) that every REAPI call
@@ -23,6 +39,31 @@ type Client struct {
 	Instance string
 	// baseMD is the request metadata attached to every outgoing RPC.
 	baseMD metadata.MD
+	perf   perfOpts
+
+	capsOnce           sync.Once
+	cachedMaxBatchSize int64
+}
+
+func (c *Client) concurrency() int {
+	if c.perf.Concurrency > 0 {
+		return c.perf.Concurrency
+	}
+	return defaultConcurrency
+}
+
+func (c *Client) batchThresholdBytes() int64 {
+	if c.perf.BatchThresholdBytes > 0 {
+		return c.perf.BatchThresholdBytes
+	}
+	return defaultBatchThresholdBytes
+}
+
+func (c *Client) batchMaxCount() int {
+	if c.perf.BatchMaxCount > 0 {
+		return c.perf.BatchMaxCount
+	}
+	return defaultBatchMaxCount
 }
 
 // dial opens the gRPC channel described by clientFlags.
@@ -85,7 +126,17 @@ func dial(ctx context.Context, cf *clientFlags) (*Client, error) {
 	for _, h := range extra {
 		md.Append(h[0], h[1])
 	}
-	return &Client{Conn: conn, Instance: cf.Instance, baseMD: md}, nil
+	return &Client{
+		Conn:     conn,
+		Instance: cf.Instance,
+		baseMD:   md,
+		perf: perfOpts{
+			Concurrency:         cf.Concurrency,
+			BatchThresholdBytes: cf.BatchThresholdBytes,
+			BatchMaxBytes:       cf.BatchMaxBytes,
+			BatchMaxCount:       cf.BatchMaxCount,
+		},
+	}, nil
 }
 
 func (c *Client) Close() error { return c.Conn.Close() }

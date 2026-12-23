@@ -14,17 +14,18 @@ import (
 	repb "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 )
 
-// uploadFilesParallel uploads every entry in in.files concurrently, capping
-// concurrency at `limit`. On the first error, pending work is cancelled and
-// the error is returned; in-flight uploads finish on their own. Successful
-// digests are written back into in.fileDigests so the rest of buildRoot
-// treats uploaded files and pre-digested files uniformly.
+// uploadFilesParallel hashes every entry in in.files concurrently, deduplicates
+// by digest, filters via FindMissingBlobs, and uploads missing blobs in
+// parallel (batching small blobs via BatchUpdateBlobs and streaming larger ones
+// via ByteStream.Write). Successful digests are written back into
+// in.fileDigests so the rest of buildRoot treats uploaded files and
+// pre-digested files uniformly.
 func (in *inputs) uploadFilesParallel(ctx context.Context, c *Client, limit int) error {
 	if len(in.files) == 0 {
 		return nil
 	}
 	if limit <= 0 {
-		limit = 1
+		limit = defaultConcurrency
 	}
 	uctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -32,6 +33,18 @@ func (in *inputs) uploadFilesParallel(ctx context.Context, c *Client, limit int)
 	var mu sync.Mutex
 	var firstErr error
 	var wg sync.WaitGroup
+	recordErr := func(err error) {
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
+			cancel()
+		}
+		mu.Unlock()
+	}
+
+	// 1. Hash all files in parallel and deduplicate by digest.
+	digestToSrc := make(map[string]string)
+	digestByKey := make(map[string]Digest)
 	for dst, src := range in.files {
 		if uctx.Err() != nil {
 			break
@@ -50,21 +63,126 @@ func (in *inputs) uploadFilesParallel(ctx context.Context, c *Client, limit int)
 			if uctx.Err() != nil {
 				return
 			}
-			d, err := c.uploadFile(uctx, src)
+			d, err := digestFile(src)
 			if err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = fmt.Errorf("upload %s: %w", src, err)
-					cancel()
-				}
-				mu.Unlock()
+				recordErr(fmt.Errorf("digest %s: %w", src, err))
 				return
 			}
+			key := d.String()
 			mu.Lock()
 			in.fileDigests[dst] = d
+			if _, seen := digestToSrc[key]; !seen {
+				digestToSrc[key] = src
+				digestByKey[key] = d
+			}
 			mu.Unlock()
 		}()
 	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+
+	// 2. Ask the server which unique digests are missing (batched).
+	unique := make([]Digest, 0, len(digestByKey))
+	for _, d := range digestByKey {
+		unique = append(unique, d)
+	}
+	maxBatchCount := c.batchMaxCount()
+	missingSet := make(map[string]bool)
+	for i := 0; i < len(unique); i += maxBatchCount {
+		end := i + maxBatchCount
+		if end > len(unique) {
+			end = len(unique)
+		}
+		reqs := make([]*repb.Digest, 0, end-i)
+		for _, d := range unique[i:end] {
+			reqs = append(reqs, d.toProto())
+		}
+		missing, err := c.findMissing(uctx, reqs)
+		if err != nil {
+			return err
+		}
+		for _, m := range missing {
+			missingSet[Digest{Hash: m.Hash, Size: m.SizeBytes}.String()] = true
+		}
+	}
+	if len(missingSet) == 0 {
+		return nil
+	}
+
+	// 3. Partition missing digests into small (BatchUpdateBlobs) and large
+	// (ByteStream.Write).
+	threshold := c.batchThresholdBytes()
+	maxBatchBytes := c.effectiveBatchMaxBytes(uctx)
+	var smallDigests []Digest
+	var largeDigests []Digest
+	for key := range missingSet {
+		d := digestByKey[key]
+		if d.Size < threshold && d.Size <= maxBatchBytes {
+			smallDigests = append(smallDigests, d)
+		} else {
+			largeDigests = append(largeDigests, d)
+		}
+	}
+	batches := packDigestBatches(smallDigests, maxBatchBytes, maxBatchCount)
+
+	// 4. Upload batches and large files concurrently.
+	schedule := func(fn func() error) {
+		if uctx.Err() != nil {
+			return
+		}
+		wg.Add(1)
+		select {
+		case sem <- struct{}{}:
+		case <-uctx.Done():
+			wg.Done()
+			return
+		}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if uctx.Err() != nil {
+				return
+			}
+			if err := fn(); err != nil {
+				recordErr(err)
+			}
+		}()
+	}
+
+	for _, batch := range batches {
+		batch := batch
+		schedule(func() error {
+			entries := make([]cASBatchEntry, 0, len(batch))
+			for _, d := range batch {
+				src := digestToSrc[d.String()]
+				data, err := os.ReadFile(src)
+				if err != nil {
+					return fmt.Errorf("read %s: %w", src, err)
+				}
+				entries = append(entries, cASBatchEntry{Digest: d, Data: data})
+			}
+			return c.batchUpdate(uctx, entries)
+		})
+	}
+
+	for _, d := range largeDigests {
+		d := d
+		schedule(func() error {
+			src := digestToSrc[d.String()]
+			f, err := os.Open(src)
+			if err != nil {
+				return fmt.Errorf("open %s: %w", src, err)
+			}
+			defer f.Close()
+			if err := c.byteStreamWrite(uctx, d, f); err != nil {
+				return fmt.Errorf("upload %s: %w", src, err)
+			}
+			return nil
+		})
+	}
+
 	wg.Wait()
 	return firstErr
 }
@@ -207,12 +325,8 @@ func cleanActionPath(p string) string {
 // digested directory subtrees. Returns the digest of the root Directory,
 // which is Action.input_root_digest.
 func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
-	// Upload --input files in parallel. Each uploadFile() does its own
-	// FindMissingBlobs + BatchUpdate/ByteStream, so the parallelism caps
-	// at the gRPC channel's HTTP/2 concurrency. 16 is a generous floor
-	// for a link to a hosted remote — below that we're bottlenecked by
-	// round-trips even for small files.
-	if err := in.uploadFilesParallel(ctx, c, 16); err != nil {
+	// Upload --input files in parallel using the client's configured concurrency.
+	if err := in.uploadFilesParallel(ctx, c, c.concurrency()); err != nil {
 		return Digest{}, err
 	}
 

@@ -39,6 +39,10 @@ def remote_engflow_secure_action(
         instance_secret = "ENGFLOW_RPC_CREDENTIALS",
         working_directory = "",
         do_not_cache = False,
+        concurrency = 32,
+        batch_threshold_bytes = 65536,
+        batch_max_bytes = 0,
+        batch_max_count = 256,
         visibility = None,
         tags = None,
         **kwargs):
@@ -79,6 +83,12 @@ def remote_engflow_secure_action(
             Defaults to `"ENGFLOW_RPC_CREDENTIALS"`.
         working_directory: Optional working directory inside the remote exec root.
         do_not_cache: Whether to disable remote action caching (default `False`).
+        concurrency: Maximum concurrent CAS upload/download operations (default `32`).
+        batch_threshold_bytes: Blobs smaller than this size use `BatchReadBlobs` /
+            `BatchUpdateBlobs` instead of ByteStream (default `65536`; `0` disables batching).
+        batch_max_bytes: Maximum total payload bytes per batch RPC (default `0`,
+            which queries server capabilities and falls back to 4 MiB).
+        batch_max_count: Maximum number of blobs per batch RPC (default `256`).
         visibility: Standard Bazel visibility applied to the public target.
         tags: Standard Bazel tags applied to all three targets.
         **kwargs: Forwarded to the public target (`engflow_download_outputs`).
@@ -97,6 +107,10 @@ def remote_engflow_secure_action(
         srcs = srcs,
         tool = tool,
         instance = instance,
+        concurrency = concurrency,
+        batch_threshold_bytes = batch_threshold_bytes,
+        batch_max_bytes = batch_max_bytes,
+        batch_max_count = batch_max_count,
         exec_properties = remote_exec_props,
         tags = tags,
         visibility = ["//visibility:private"],
@@ -114,6 +128,10 @@ def remote_engflow_secure_action(
         out_dirs = out_dirs,
         working_directory = working_directory,
         do_not_cache = do_not_cache,
+        concurrency = concurrency,
+        batch_threshold_bytes = batch_threshold_bytes,
+        batch_max_bytes = batch_max_bytes,
+        batch_max_count = batch_max_count,
         tags = tags,
         visibility = ["//visibility:private"],
     )
@@ -124,6 +142,10 @@ def remote_engflow_secure_action(
         outs = outs,
         out_dir_names = out_dirs,
         instance = instance,
+        concurrency = concurrency,
+        batch_threshold_bytes = batch_threshold_bytes,
+        batch_max_bytes = batch_max_bytes,
+        batch_max_count = batch_max_count,
         exec_properties = remote_exec_props,
         tags = tags,
         visibility = visibility,

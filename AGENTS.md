@@ -115,6 +115,9 @@ These are different protocols. The two flags are mutually exclusive;
 
 ## Conventions carried forward
 
+- Always run `pre-commit run --all-files` before pushing (use
+  `./.bazel_env/bin/pre-commit run --all-files` if not on `PATH`; never skip
+  hooks with `--no-verify`).
 - Keep commit messages conventional-commits-style (`feat:`, `chore:`,
   `fix:`). The release automation reads them to pick the next version.
 - Add attribution trailers to commits authored by an AI agent.

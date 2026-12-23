@@ -39,10 +39,10 @@ def remote_engflow_secure_action(
         instance_secret = "ENGFLOW_RPC_CREDENTIALS",
         working_directory = "",
         do_not_cache = False,
-        concurrency = 32,
-        batch_threshold_bytes = 65536,
-        batch_max_bytes = 0,
-        batch_max_count = 256,
+        concurrency = -1,
+        batch_threshold_bytes = -1,
+        batch_max_bytes = -1,
+        batch_max_count = -1,
         visibility = None,
         tags = None,
         **kwargs):
@@ -83,12 +83,16 @@ def remote_engflow_secure_action(
             Defaults to `"ENGFLOW_RPC_CREDENTIALS"`.
         working_directory: Optional working directory inside the remote exec root.
         do_not_cache: Whether to disable remote action caching (default `False`).
-        concurrency: Maximum concurrent CAS upload/download operations (default `32`).
+        concurrency: Maximum concurrent CAS upload/download operations (`-1`
+            inherits `--//remote_engflow_secure_action:default_concurrency`, default `32`).
         batch_threshold_bytes: Blobs smaller than this size use `BatchReadBlobs` /
-            `BatchUpdateBlobs` instead of ByteStream (default `65536`; `0` disables batching).
-        batch_max_bytes: Maximum total payload bytes per batch RPC (default `0`,
-            which queries server capabilities and falls back to 4 MiB).
-        batch_max_count: Maximum number of blobs per batch RPC (default `256`).
+            `BatchUpdateBlobs` instead of ByteStream (`0` disables batching; `-1`
+            inherits `--//remote_engflow_secure_action:default_batch_threshold_bytes`, default `65536`).
+        batch_max_bytes: Maximum total payload bytes per batch RPC (`0` queries
+            server capabilities and falls back to 4 MiB; `-1` inherits
+            `--//remote_engflow_secure_action:default_batch_max_bytes`, default `0`).
+        batch_max_count: Maximum number of blobs per batch RPC (`-1` inherits
+            `--//remote_engflow_secure_action:default_batch_max_count`, default `256`).
         visibility: Standard Bazel visibility applied to the public target.
         tags: Standard Bazel tags applied to all three targets.
         **kwargs: Forwarded to the public target (`engflow_download_outputs`).

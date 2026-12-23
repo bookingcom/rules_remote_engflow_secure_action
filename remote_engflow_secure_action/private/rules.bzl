@@ -53,6 +53,19 @@ def _resolve_cluster_url(ctx):
         )
     return val
 
+def _resolve_int_flag(explicit, flag_target):
+    if explicit >= 0:
+        return explicit
+    return flag_target[BuildSettingInfo].value
+
+def _resolve_perf_flags(ctx):
+    return (
+        _resolve_int_flag(ctx.attr.concurrency, ctx.attr._default_concurrency),
+        _resolve_int_flag(ctx.attr.batch_threshold_bytes, ctx.attr._default_batch_threshold_bytes),
+        _resolve_int_flag(ctx.attr.batch_max_bytes, ctx.attr._default_batch_max_bytes),
+        _resolve_int_flag(ctx.attr.batch_max_count, ctx.attr._default_batch_max_count),
+    )
+
 def _runfiles_path(short_path, workspace_name):
     """Maps a File.short_path to its runfiles-tree-relative path.
 
@@ -195,15 +208,16 @@ def _engflow_upload_inputs_impl(ctx):
     workspace_name = ctx.workspace_name or "_main"
 
     input_files = []
+    concurrency, batch_threshold_bytes, batch_max_bytes, batch_max_count = _resolve_perf_flags(ctx)
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
     args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(manifest.path)
-    args.add(str(ctx.attr.concurrency))
-    args.add(str(ctx.attr.batch_threshold_bytes))
-    args.add(str(ctx.attr.batch_max_bytes))
-    args.add(str(ctx.attr.batch_max_count))
+    args.add(str(concurrency))
+    args.add(str(batch_threshold_bytes))
+    args.add(str(batch_max_bytes))
+    args.add(str(batch_max_count))
 
     seen_action_paths = {}
 
@@ -288,20 +302,32 @@ engflow_upload_inputs = rule(
             doc = "Optional REAPI instance_name.",
         ),
         "concurrency": attr.int(
-            default = 32,
-            doc = "Maximum concurrent CAS upload/download operations.",
+            default = -1,
+            doc = "Maximum concurrent CAS upload/download operations (-1 inherits --//remote_engflow_secure_action:default_concurrency).",
         ),
         "batch_threshold_bytes": attr.int(
-            default = 65536,
-            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching).",
+            default = -1,
+            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching; -1 inherits --//remote_engflow_secure_action:default_batch_threshold_bytes).",
         ),
         "batch_max_bytes": attr.int(
-            default = 0,
-            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB).",
+            default = -1,
+            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB; -1 inherits --//remote_engflow_secure_action:default_batch_max_bytes).",
         ),
         "batch_max_count": attr.int(
-            default = 256,
-            doc = "Maximum number of blobs per batch RPC.",
+            default = -1,
+            doc = "Maximum number of blobs per batch RPC (-1 inherits --//remote_engflow_secure_action:default_batch_max_count).",
+        ),
+        "_default_concurrency": attr.label(
+            default = Label("//remote_engflow_secure_action:default_concurrency"),
+        ),
+        "_default_batch_threshold_bytes": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_threshold_bytes"),
+        ),
+        "_default_batch_max_bytes": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_max_bytes"),
+        ),
+        "_default_batch_max_count": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_max_count"),
         ),
         "_cluster_url": attr.label(
             default = Label("//remote_engflow_secure_action:cluster_url"),
@@ -363,12 +389,13 @@ def _engflow_run_with_user_secrets_impl(ctx):
     args = ctx.actions.args()
     args.add("run")
     args.add("--server=%s" % _resolve_cluster_url(ctx))
+    concurrency, batch_threshold_bytes, batch_max_bytes, batch_max_count = _resolve_perf_flags(ctx)
     if ctx.attr.instance:
         args.add("--instance=%s" % ctx.attr.instance)
-    args.add("--concurrency=%d" % ctx.attr.concurrency)
-    args.add("--batch-threshold-bytes=%d" % ctx.attr.batch_threshold_bytes)
-    args.add("--batch-max-bytes=%d" % ctx.attr.batch_max_bytes)
-    args.add("--batch-max-count=%d" % ctx.attr.batch_max_count)
+    args.add("--concurrency=%d" % concurrency)
+    args.add("--batch-threshold-bytes=%d" % batch_threshold_bytes)
+    args.add("--batch-max-bytes=%d" % batch_max_bytes)
+    args.add("--batch-max-count=%d" % batch_max_count)
     if ctx.attr.working_directory:
         args.add("--working-directory=%s" % ctx.attr.working_directory)
     if ctx.attr.do_not_cache:
@@ -537,20 +564,32 @@ engflow_run_with_user_secrets = rule(
             doc = "Disable remote action caching (defaults to False).",
         ),
         "concurrency": attr.int(
-            default = 32,
-            doc = "Maximum concurrent CAS upload/download operations.",
+            default = -1,
+            doc = "Maximum concurrent CAS upload/download operations (-1 inherits --//remote_engflow_secure_action:default_concurrency).",
         ),
         "batch_threshold_bytes": attr.int(
-            default = 65536,
-            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching).",
+            default = -1,
+            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching; -1 inherits --//remote_engflow_secure_action:default_batch_threshold_bytes).",
         ),
         "batch_max_bytes": attr.int(
-            default = 0,
-            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB).",
+            default = -1,
+            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB; -1 inherits --//remote_engflow_secure_action:default_batch_max_bytes).",
         ),
         "batch_max_count": attr.int(
-            default = 256,
-            doc = "Maximum number of blobs per batch RPC.",
+            default = -1,
+            doc = "Maximum number of blobs per batch RPC (-1 inherits --//remote_engflow_secure_action:default_batch_max_count).",
+        ),
+        "_default_concurrency": attr.label(
+            default = Label("//remote_engflow_secure_action:default_concurrency"),
+        ),
+        "_default_batch_threshold_bytes": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_threshold_bytes"),
+        ),
+        "_default_batch_max_bytes": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_max_bytes"),
+        ),
+        "_default_batch_max_count": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_max_count"),
         ),
         "_exec_platform": attr.label(
             default = Label("//remote_engflow_secure_action:configured_exec_platform"),
@@ -587,15 +626,16 @@ def _engflow_download_outputs_impl(ctx):
     out_dir_map = {}
     all_paths = []
 
+    concurrency, batch_threshold_bytes, batch_max_bytes, batch_max_count = _resolve_perf_flags(ctx)
     args = ctx.actions.args()
     args.add(toolchain.tool.path)
     args.add(_resolve_cluster_url(ctx))
     args.add(ctx.attr.instance)
     args.add(digest_info.manifest.path)
-    args.add(str(ctx.attr.concurrency))
-    args.add(str(ctx.attr.batch_threshold_bytes))
-    args.add(str(ctx.attr.batch_max_bytes))
-    args.add(str(ctx.attr.batch_max_count))
+    args.add(str(concurrency))
+    args.add(str(batch_threshold_bytes))
+    args.add(str(batch_max_bytes))
+    args.add(str(batch_max_count))
 
     for out_file in ctx.outputs.outs:
         action_path = _runfiles_path(out_file.short_path, workspace_name)
@@ -661,20 +701,32 @@ engflow_download_outputs = rule(
             doc = "Optional REAPI instance_name.",
         ),
         "concurrency": attr.int(
-            default = 32,
-            doc = "Maximum concurrent CAS upload/download operations.",
+            default = -1,
+            doc = "Maximum concurrent CAS upload/download operations (-1 inherits --//remote_engflow_secure_action:default_concurrency).",
         ),
         "batch_threshold_bytes": attr.int(
-            default = 65536,
-            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching).",
+            default = -1,
+            doc = "Blobs smaller than this size use BatchReadBlobs/BatchUpdateBlobs instead of ByteStream (0 disables batching; -1 inherits --//remote_engflow_secure_action:default_batch_threshold_bytes).",
         ),
         "batch_max_bytes": attr.int(
-            default = 0,
-            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB).",
+            default = -1,
+            doc = "Maximum total payload bytes per batch RPC (0 queries server capabilities, falling back to 4 MiB; -1 inherits --//remote_engflow_secure_action:default_batch_max_bytes).",
         ),
         "batch_max_count": attr.int(
-            default = 256,
-            doc = "Maximum number of blobs per batch RPC.",
+            default = -1,
+            doc = "Maximum number of blobs per batch RPC (-1 inherits --//remote_engflow_secure_action:default_batch_max_count).",
+        ),
+        "_default_concurrency": attr.label(
+            default = Label("//remote_engflow_secure_action:default_concurrency"),
+        ),
+        "_default_batch_threshold_bytes": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_threshold_bytes"),
+        ),
+        "_default_batch_max_bytes": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_max_bytes"),
+        ),
+        "_default_batch_max_count": attr.label(
+            default = Label("//remote_engflow_secure_action:default_batch_max_count"),
         ),
         "_cluster_url": attr.label(
             default = Label("//remote_engflow_secure_action:cluster_url"),

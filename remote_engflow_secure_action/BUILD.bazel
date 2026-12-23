@@ -1,5 +1,5 @@
 load("@bazel_lib//:bzl_library.bzl", "bzl_library")
-load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@bazel_skylib//rules:common_settings.bzl", "int_flag", "string_flag")
 
 string_flag(
     name = "user_secrets_file",
@@ -40,6 +40,33 @@ label_flag(
 string_flag(
     name = "cluster_url",
     build_setting_default = "",
+    visibility = ["//visibility:public"],
+)
+
+# Default CAS I/O performance tuning flags. Individual rules can override
+# these via concurrency, batch_threshold_bytes, batch_max_bytes, and
+# batch_max_count attributes.
+int_flag(
+    name = "default_concurrency",
+    build_setting_default = 32,
+    visibility = ["//visibility:public"],
+)
+
+int_flag(
+    name = "default_batch_threshold_bytes",
+    build_setting_default = 65536,
+    visibility = ["//visibility:public"],
+)
+
+int_flag(
+    name = "default_batch_max_bytes",
+    build_setting_default = 0,
+    visibility = ["//visibility:public"],
+)
+
+int_flag(
+    name = "default_batch_max_count",
+    build_setting_default = 256,
     visibility = ["//visibility:public"],
 )
 

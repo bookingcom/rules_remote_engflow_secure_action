@@ -17,7 +17,11 @@ binary (never added to Bazel action `inputs`), and leading `~`, `~/`, `$HOME`,
 | `--//remote_engflow_secure_action:user_secrets_cmd_file`    | `string_flag` | `""`                                           | Path to a JSON file mapping secret names to local shell commands (`{"NAME": "COMMAND", ...}`). When set, takes precedence over `user_secrets_file` (passes `--user-secrets-cmd` instead of `--user-secrets`). |
 | `--//remote_engflow_secure_action:auth_config_file`         | `string_flag` | `""`                                           | Path to a JSON file containing dial/auth flags (`auth_token_file`, `auth_method`, `tls_ca`, `insecure`, `header`). Mutually exclusive with `credential_helper`.                                               |
 | `--//remote_engflow_secure_action:credential_helper`        | `string_flag` | `""`                                           | Path to a Bazel-compatible credential helper executable used to obtain auth headers. Mutually exclusive with `auth_config_file`.                                                                              |
-| `--//remote_engflow_secure_action:configured_exec_platform` | `label_flag`  | `"@platforms//host"`                           | **Internal only.** Set automatically by `configured_exec_platform_transition` to capture the active `--platforms` / `--extra_execution_platforms` value. Do not set from the command line.                    |
+| `--//remote_engflow_secure_action:configured_exec_platform`      | `label_flag`  | `"@platforms//host"`                           | **Internal only.** Set automatically by `configured_exec_platform_transition` to capture the active `--platforms` / `--extra_execution_platforms` value. Do not set from the command line.                    |
+| `--//remote_engflow_secure_action:default_concurrency`           | `int_flag`    | `32`                                           | Default maximum concurrent CAS upload/download operations. Overridable per target via `concurrency`.                                                                                                          |
+| `--//remote_engflow_secure_action:default_batch_threshold_bytes` | `int_flag`    | `65536`                                        | Default size cutoff below which blobs use `BatchReadBlobs` / `BatchUpdateBlobs` instead of ByteStream (`0` disables batching). Overridable per target via `batch_threshold_bytes`.                            |
+| `--//remote_engflow_secure_action:default_batch_max_bytes`       | `int_flag`    | `0`                                            | Default max total payload bytes per batch RPC (`0` queries server capabilities, falling back to 4 MiB). Overridable per target via `batch_max_bytes`.                                                         |
+| `--//remote_engflow_secure_action:default_batch_max_count`       | `int_flag`    | `256`                                          | Default max number of blobs per batch RPC. Overridable per target via `batch_max_count`.                                                                                                                      |
 
 > **Note on `user_secrets_file` vs `user_secrets_cmd_file`**:
 > Because `user_secrets_file` has a non-empty default
@@ -91,4 +95,10 @@ build --//remote_engflow_secure_action:auth_config_file=~/.engflow_auth.json
 
 # Optional: override the default user secrets store (~/.rules_remote_engflow_secure_action.json)
 build --//remote_engflow_secure_action:user_secrets_file=~/secrets/engflow.json
+
+# Optional: CAS I/O performance tuning defaults
+build --//remote_engflow_secure_action:default_concurrency=32
+build --//remote_engflow_secure_action:default_batch_threshold_bytes=65536
+build --//remote_engflow_secure_action:default_batch_max_bytes=0
+build --//remote_engflow_secure_action:default_batch_max_count=256
 ```

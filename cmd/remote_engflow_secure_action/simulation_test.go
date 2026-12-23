@@ -113,6 +113,27 @@ func (m *mockREAPIServer) BatchUpdateBlobs(ctx context.Context, req *repb.BatchU
 	return &repb.BatchUpdateBlobsResponse{Responses: resps}, nil
 }
 
+func (m *mockREAPIServer) BatchReadBlobs(ctx context.Context, req *repb.BatchReadBlobsRequest) (*repb.BatchReadBlobsResponse, error) {
+	m.captureAuth(ctx)
+	resps := make([]*repb.BatchReadBlobsResponse_Response, 0, len(req.Digests))
+	for _, d := range req.Digests {
+		data, ok := m.getBlob(d.Hash, d.SizeBytes)
+		if !ok {
+			resps = append(resps, &repb.BatchReadBlobsResponse_Response{
+				Digest: d,
+				Status: &rpcstatus.Status{Code: int32(codes.NotFound), Message: "blob not found"},
+			})
+			continue
+		}
+		resps = append(resps, &repb.BatchReadBlobsResponse_Response{
+			Digest: d,
+			Data:   data,
+			Status: &rpcstatus.Status{Code: 0},
+		})
+	}
+	return &repb.BatchReadBlobsResponse{Responses: resps}, nil
+}
+
 func (m *mockREAPIServer) Read(req *bytestream.ReadRequest, stream bytestream.ByteStream_ReadServer) error {
 	m.captureAuth(stream.Context())
 	idx := strings.Index(req.ResourceName, "blobs/")

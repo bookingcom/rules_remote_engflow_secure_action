@@ -106,6 +106,85 @@ type cASBatchEntry struct {
 	Data   []byte
 }
 
+// effectiveBatchMaxBytes returns the maximum total payload size for a single
+// BatchReadBlobs or BatchUpdateBlobs request. If --batch-max-bytes was not set
+// explicitly, it queries Capabilities.GetCapabilities once and falls back to
+// defaultBatchMaxBytes (4 MiB) if the server does not advertise a limit or the
+// RPC fails.
+func (c *Client) effectiveBatchMaxBytes(ctx context.Context) int64 {
+	if c.perf.BatchMaxBytes > 0 {
+		return c.perf.BatchMaxBytes
+	}
+	c.capsOnce.Do(func() {
+		caps := repb.NewCapabilitiesClient(c.Conn)
+		resp, err := caps.GetCapabilities(c.attach(ctx), &repb.GetCapabilitiesRequest{
+			InstanceName: c.Instance,
+		})
+		if err == nil && resp.GetCacheCapabilities().GetMaxBatchTotalSizeBytes() > 0 {
+			c.cachedMaxBatchSize = resp.GetCacheCapabilities().GetMaxBatchTotalSizeBytes()
+		} else {
+			c.cachedMaxBatchSize = defaultBatchMaxBytes
+		}
+	})
+	return c.cachedMaxBatchSize
+}
+
+// batchRead fetches multiple blobs in a single BatchReadBlobs RPC. Returns a
+// map keyed by Digest.String().
+func (c *Client) batchRead(ctx context.Context, digests []Digest) (map[string][]byte, error) {
+	reqDigests := make([]*repb.Digest, 0, len(digests))
+	for _, d := range digests {
+		reqDigests = append(reqDigests, d.toProto())
+	}
+	cas := repb.NewContentAddressableStorageClient(c.Conn)
+	resp, err := cas.BatchReadBlobs(c.attach(ctx), &repb.BatchReadBlobsRequest{
+		InstanceName: c.Instance,
+		Digests:      reqDigests,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("BatchReadBlobs: %w", err)
+	}
+	out := make(map[string][]byte, len(resp.Responses))
+	for _, r := range resp.Responses {
+		d := Digest{Hash: r.Digest.Hash, Size: r.Digest.SizeBytes}
+		if r.Status != nil && r.Status.Code != 0 {
+			return nil, fmt.Errorf("BatchReadBlobs: %s failed: %s", d, r.Status.Message)
+		}
+		out[d.String()] = r.Data
+	}
+	return out, nil
+}
+
+// packDigestBatches greedily groups digests into batches respecting both
+// maxBytes (sum of blob sizes) and maxCount (number of blobs).
+func packDigestBatches(digests []Digest, maxBytes int64, maxCount int) [][]Digest {
+	if len(digests) == 0 {
+		return nil
+	}
+	if maxCount <= 0 {
+		maxCount = defaultBatchMaxCount
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultBatchMaxBytes
+	}
+	var batches [][]Digest
+	var cur []Digest
+	var curBytes int64
+	for _, d := range digests {
+		if len(cur) > 0 && (len(cur) >= maxCount || curBytes+d.Size > maxBytes) {
+			batches = append(batches, cur)
+			cur = nil
+			curBytes = 0
+		}
+		cur = append(cur, d)
+		curBytes += d.Size
+	}
+	if len(cur) > 0 {
+		batches = append(batches, cur)
+	}
+	return batches
+}
+
 // findMissing wraps FindMissingBlobs for a batch of digests.
 func (c *Client) findMissing(ctx context.Context, digests []*repb.Digest) ([]*repb.Digest, error) {
 	cas := repb.NewContentAddressableStorageClient(c.Conn)

@@ -28,3 +28,30 @@ archive_override(
     integrity = "...",
 )
 ```
+
+## Performance
+
+CAS uploads (`write`, `run`) and downloads (`read --tree`) run in parallel with
+digest deduplication and `BatchReadBlobs` / `BatchUpdateBlobs` batching for
+small blobs. The defaults are tuned for monorepo-scale workloads (thousands of
+small files).
+
+You can tune them via CLI flags on `remote_engflow_secure_action` or via
+matching attributes on `remote_engflow_secure_action`,
+`engflow_upload_inputs`, `engflow_run_with_user_secrets`, and
+`engflow_download_outputs`:
+
+| CLI flag | Rule attribute | Default | Description |
+| --- | --- | --- | --- |
+| `--concurrency=N` | `concurrency` | `32` | Maximum concurrent CAS upload/download operations |
+| `--batch-threshold-bytes=N` | `batch_threshold_bytes` | `65536` | Blobs smaller than this size use batch RPCs instead of ByteStream (`0` disables batching) |
+| `--batch-max-bytes=N` | `batch_max_bytes` | `0` | Max total payload bytes per batch RPC (`0` queries server capabilities, falling back to 4 MiB) |
+| `--batch-max-count=N` | `batch_max_count` | `256` | Max number of blobs per batch RPC |
+
+**Tuning guidance**:
+- Raising `--concurrency` helps when transferring many small blobs over a
+  high-latency link; it provides little benefit for a few large blobs or when
+  the server throttles concurrent streams.
+- `--batch-max-bytes=0` automatically honors the server's advertised
+  `max_batch_total_size_bytes` via `Capabilities.GetCapabilities`, so you
+  generally only need to override it if you want smaller batches.

@@ -41,14 +41,15 @@ matching attributes on `remote_engflow_secure_action`,
 `engflow_upload_inputs`, `engflow_run_with_user_secrets`, and
 `engflow_download_outputs`:
 
-| CLI flag | Rule attribute | Default | Description |
-| --- | --- | --- | --- |
-| `--concurrency=N` | `concurrency` | `32` | Maximum concurrent CAS upload/download operations |
-| `--batch-threshold-bytes=N` | `batch_threshold_bytes` | `65536` | Blobs smaller than this size use batch RPCs instead of ByteStream (`0` disables batching) |
-| `--batch-max-bytes=N` | `batch_max_bytes` | `0` | Max total payload bytes per batch RPC (`0` queries server capabilities, falling back to 4 MiB) |
-| `--batch-max-count=N` | `batch_max_count` | `256` | Max number of blobs per batch RPC |
+| CLI flag                    | Rule attribute          | Default | Description                                                                                    |
+| --------------------------- | ----------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| `--concurrency=N`           | `concurrency`           | `32`    | Maximum concurrent CAS upload/download operations                                              |
+| `--batch-threshold-bytes=N` | `batch_threshold_bytes` | `65536` | Blobs smaller than this size use batch RPCs instead of ByteStream (`0` disables batching)      |
+| `--batch-max-bytes=N`       | `batch_max_bytes`       | `0`     | Max total payload bytes per batch RPC (`0` queries server capabilities, falling back to 4 MiB) |
+| `--batch-max-count=N`       | `batch_max_count`       | `256`   | Max number of blobs per batch RPC                                                              |
 
 **Tuning guidance**:
+
 - Raising `--concurrency` helps when transferring many small blobs over a
   high-latency link; it provides little benefit for a few large blobs or when
   the server throttles concurrent streams.

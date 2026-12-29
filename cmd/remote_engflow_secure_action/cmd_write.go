@@ -80,7 +80,17 @@ func cmdWrite(ctx context.Context, args []string) error {
 	}
 	defer client.Close()
 
-	for _, p := range paths {
+	type writeEntry struct {
+		path       string
+		isDir      bool
+		executable bool
+		fileKey    string
+		digest     Digest
+	}
+	entries := make([]writeEntry, 0, len(paths))
+	fileInputs := newInputs()
+
+	for i, p := range paths {
 		fi, err := os.Stat(p)
 		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
@@ -97,20 +107,39 @@ func cmdWrite(ctx context.Context, args []string) error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", p, err)
 			}
-			fmt.Printf("%s\t%s\t# directory\n", d, p)
+			entries = append(entries, writeEntry{path: p, isDir: true, digest: d})
 			continue
 		}
 		if !fi.Mode().IsRegular() {
 			return fmt.Errorf("%s: not a regular file or directory (mode %v)", p, fi.Mode())
 		}
-		d, err := client.uploadFile(ctx, p)
-		if err != nil {
+		key := fmt.Sprintf("f%d", i)
+		if err := fileInputs.addFile(p, key, fi.Mode()&0o111 != 0); err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
-		if fi.Mode()&0o111 != 0 {
-			fmt.Printf("%s\t%s\t# executable\n", d, p)
+		entries = append(entries, writeEntry{
+			path:       p,
+			executable: fi.Mode()&0o111 != 0,
+			fileKey:    key,
+		})
+	}
+
+	if len(fileInputs.files) > 0 {
+		if err := fileInputs.uploadFilesParallel(ctx, client, client.concurrency()); err != nil {
+			return err
+		}
+	}
+
+	for _, e := range entries {
+		if e.isDir {
+			fmt.Printf("%s\t%s\t# directory\n", e.digest, e.path)
+			continue
+		}
+		d := fileInputs.fileDigests[e.fileKey]
+		if e.executable {
+			fmt.Printf("%s\t%s\t# executable\n", d, e.path)
 		} else {
-			fmt.Printf("%s\t%s\n", d, p)
+			fmt.Printf("%s\t%s\n", d, e.path)
 		}
 	}
 	return nil

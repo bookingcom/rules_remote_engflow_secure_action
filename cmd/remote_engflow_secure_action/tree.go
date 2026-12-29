@@ -100,7 +100,7 @@ func (in *inputs) uploadFilesParallel(ctx context.Context, c *Client, limit int)
 		for _, d := range unique[i:end] {
 			reqs = append(reqs, d.toProto())
 		}
-		missing, err := c.findMissing(uctx, reqs)
+		missing, err := c.findMissingBlobs(uctx, reqs)
 		if err != nil {
 			return err
 		}
@@ -503,41 +503,43 @@ func (in *inputs) buildRoot(ctx context.Context, c *Client) (Digest, error) {
 	if err != nil {
 		return Digest{}, err
 	}
-	if len(dirBlobs) > 0 {
-		unique := make([]Digest, 0, len(dirBlobs))
-		for _, e := range dirBlobs {
-			unique = append(unique, e.Digest)
+	if len(dirBlobs) == 0 {
+		return rootD, nil
+	}
+	unique := make([]Digest, 0, len(dirBlobs))
+	for _, e := range dirBlobs {
+		unique = append(unique, e.Digest)
+	}
+	maxBatchCount := c.batchMaxCount()
+	var missing []Digest
+	for i := 0; i < len(unique); i += maxBatchCount {
+		end := i + maxBatchCount
+		if end > len(unique) {
+			end = len(unique)
 		}
-		maxBatchCount := c.batchMaxCount()
-		var missing []Digest
-		for i := 0; i < len(unique); i += maxBatchCount {
-			end := i + maxBatchCount
-			if end > len(unique) {
-				end = len(unique)
-			}
-			reqs := make([]*repb.Digest, 0, end-i)
-			for _, d := range unique[i:end] {
-				reqs = append(reqs, d.toProto())
-			}
-			m, err := c.findMissing(ctx, reqs)
-			if err != nil {
-				return Digest{}, err
-			}
-			for _, md := range m {
-				missing = append(missing, Digest{Hash: md.Hash, Size: md.SizeBytes})
-			}
+		reqs := make([]*repb.Digest, 0, end-i)
+		for _, d := range unique[i:end] {
+			reqs = append(reqs, d.toProto())
 		}
-		if len(missing) > 0 {
-			maxBatchBytes := c.effectiveBatchMaxBytes(ctx)
-			for _, batch := range packDigestBatches(missing, maxBatchBytes, maxBatchCount) {
-				entries := make([]cASBatchEntry, 0, len(batch))
-				for _, d := range batch {
-					entries = append(entries, dirBlobs[d.String()])
-				}
-				if err := c.batchUpdate(ctx, entries); err != nil {
-					return Digest{}, err
-				}
-			}
+		m, err := c.findMissingBlobs(ctx, reqs)
+		if err != nil {
+			return Digest{}, err
+		}
+		for _, md := range m {
+			missing = append(missing, Digest{Hash: md.Hash, Size: md.SizeBytes})
+		}
+	}
+	if len(missing) == 0 {
+		return rootD, nil
+	}
+	maxBatchBytes := c.effectiveBatchMaxBytes(ctx)
+	for _, batch := range packDigestBatches(missing, maxBatchBytes, maxBatchCount) {
+		entries := make([]cASBatchEntry, 0, len(batch))
+		for _, d := range batch {
+			entries = append(entries, dirBlobs[d.String()])
+		}
+		if err := c.batchUpdate(ctx, entries); err != nil {
+			return Digest{}, err
 		}
 	}
 	return rootD, nil

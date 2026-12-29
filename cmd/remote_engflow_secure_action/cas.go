@@ -50,7 +50,7 @@ func digestFile(path string) (Digest, error) {
 // it missing. Returns the Digest so callers can thread it into a Merkle node.
 func (c *Client) uploadBlob(ctx context.Context, b []byte) (Digest, error) {
 	d := digestBytes(b)
-	missing, err := c.findMissing(ctx, []*repb.Digest{d.toProto()})
+	missing, err := c.findMissingBlobs(ctx, []*repb.Digest{d.toProto()})
 	if err != nil {
 		return Digest{}, err
 	}
@@ -73,7 +73,7 @@ func (c *Client) uploadFile(ctx context.Context, path string) (Digest, error) {
 	if err != nil {
 		return Digest{}, err
 	}
-	missing, err := c.findMissing(ctx, []*repb.Digest{d.toProto()})
+	missing, err := c.findMissingBlobs(ctx, []*repb.Digest{d.toProto()})
 	if err != nil {
 		return Digest{}, err
 	}
@@ -185,8 +185,8 @@ func packDigestBatches(digests []Digest, maxBytes int64, maxCount int) [][]Diges
 	return batches
 }
 
-// findMissing wraps FindMissingBlobs for a batch of digests.
-func (c *Client) findMissing(ctx context.Context, digests []*repb.Digest) ([]*repb.Digest, error) {
+// findMissingBlobs wraps FindMissingBlobs for a batch of digests.
+func (c *Client) findMissingBlobs(ctx context.Context, digests []*repb.Digest) ([]*repb.Digest, error) {
 	cas := repb.NewContentAddressableStorageClient(c.Conn)
 	resp, err := cas.FindMissingBlobs(c.attach(ctx), &repb.FindMissingBlobsRequest{
 		InstanceName: c.Instance,
